@@ -1,0 +1,14 @@
+{
+  "name": "fionia-rp-private",
+  "version": "1.2.5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/assets.test.mjs && node tests/server.test.mjs && node tests/rooms.test.mjs && node tests/storage.test.mjs && node tests/shifts.test.mjs && node --test tests/forwarded.test.mjs",
+    "offline": "node offline.mjs"
+  },
+  "engines": {
+    "node": ">=18.18"
+  }
+}
