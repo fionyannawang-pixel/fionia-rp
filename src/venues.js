@@ -18,3 +18,15 @@ export const venues = {"school":{"props":[["chair",-3.375,-0.14700000000000002,3
 "actions":[[0,-1.68,"pets","Meet the pets","宠物中心 · 领养"]]},"cars":{"props":[["plant",-5,3,0,null],["plant",5,3,0,null]],
 "blocks":[[0,-2.8,3.191,1.088],[-3.4,0,2,3],[3.4,0,2,3]],
 "actions":[[0,-1.68,"cars","Test drive & shop","汽车中心 · 试驾与购买"]]}};
+
+// Blender commons.glb uses the same metre grid as the original venues.
+venues.lobby={
+  blocks:[[0,-.93,4.6,1.36],[-3.82,1.04,1,1],[3.82,1.04,1,1]],
+  props:[1,-1].flatMap(s=>[["sofa",3.82*s,-.42,0,"#cf8264"],["plant",s*5.1,2.69,0,null]]),
+  actions:[[0,.1,"desk","Reception","公寓前台"]]
+};
+venues.ward={
+  blocks:[-1,1].flatMap(s=>[[s*4.38,-2.91,1.17,1],[s*1.37,-3.81,.21,1.49]]),
+  props:[-1,1].flatMap(s=>[["bed",s*2.62,-2.25,0,"#92cfc6"],["chair",s*4.32,.19,Math.PI,"#508e91"],["plant",s*4.98,2.91,0,null]]),
+  actions:[]
+};

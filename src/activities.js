@@ -9,7 +9,25 @@ function sample(n, count) {
   }
   return a.slice(0, count);
 }
+export const jobSite = (k) =>
+  ({ teacher: "school", doctor: "clinic", delivery: "town" })[k] || k;
 export const roles = {
+  teacher: [
+    "Teacher",
+    "老师",
+    "Review a set of classwork",
+    "批改课堂练习，订正答案",
+    "✎",
+    "#41688b",
+  ],
+  doctor: [
+    "Doctor",
+    "医生",
+    "Review care cards for the ward",
+    "核对就诊单，为病房分配护理卡",
+    "✚",
+    "#288188",
+  ],
   cafe: [
     "Barista",
     "咖啡师",
@@ -197,7 +215,28 @@ export function order(kind, n = 0) {
   const stage = Math.min(2, Math.floor(n / 3)),
     pay = reward(kind, n),
     brief = { kind, pay, stage };
-  if (kind === "school") {
+  if (kind === "doctor" || kind === "teacher") {
+    const choices =
+      kind === "doctor" ? ["星星贴", "泡泡贴", "月亮贴"] : ["✓", "✗"];
+    brief.cards = sample(6, 3 + stage).map((i) => {
+      const problem = [
+        "7 + 4 = 11",
+        "3 × 5 = 12",
+        "18 ÷ 3 = 6",
+        "4 + 3 = 9",
+        "5 × 8 = 40",
+        "11 − 3 = 9",
+      ];
+      const care = ["★", "○", "☾", "☾", "★", "○"];
+      return kind === "teacher"
+        ? { prompt: problem[i], answer: i % 2 }
+        : {
+            prompt: ["A", "B", "C", "D", "E", "F"][i] + " · " + care[i],
+            answer: care.indexOf(care[i]),
+          };
+    });
+    brief.options = kind === "doctor" ? ["★", "○", "☾"] : choices;
+  } else if (kind === "school") {
     brief.words = sample(stage === 0 ? 6 : 12, 2 + stage).map((i) => {
       const [word, en, zh] = vocab[i],
         letters = sample(word.length, word.length).map((j) => word[j]);
@@ -235,6 +274,12 @@ export function matches(task, input) {
   const eq = (a, b) =>
     Array.isArray(a) && a.length === b.length && b.every((v, i) => a[i] === v);
   switch (task.kind) {
+    case "doctor":
+    case "teacher":
+      return eq(
+        input,
+        task.cards.map((c) => c.answer),
+      );
     case "school":
       return eq(
         input,
@@ -301,11 +346,7 @@ export function validStop(q, seen, stop, p, places) {
   return Math.hypot(x - p.x, z - p.z) < 1.34;
 }
 export function canFinish(q, seen, input, p) {
-  if (
-    !matches(q, input) ||
-    p?.zone !== (q.kind === "delivery" ? "town" : q.kind)
-  )
-    return false;
+  if (!matches(q, input) || p?.zone !== jobSite(q.kind)) return false;
   if (q.items || q.route)
     return (
       matches(q, seen) && (!!q.route || Math.hypot(p.x, p.z + 1.647) < 2.1)

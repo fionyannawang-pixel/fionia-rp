@@ -23,6 +23,9 @@ function load(name) {
   }
   return j;
 }
+const commons = load("commons");
+for (const tag of ["Venue_lobby", "Venue_ward"])
+  assert(commons.nodes.some((o) => o.name === tag));
 const a = load("willow"),
   c = load("wardrobe"),
   t = load("willowtown"),
@@ -191,5 +194,5 @@ for (const tag of ["Tote", "Lunch", "Parcel", "Fill5"])
 for (const n of ["CatHead", "PupTail", "WheelFR", "Motor", "Fern"])
   assert(e.nodes.some((m) => m.name === n));
 console.log(
-  "PASS — six self-contained GLBs, 9 foliage pairs, 14 bones, skin weights, 8 clips, morphs, modular outfits, 12 sites, interiors and companions",
+  "PASS — seven self-contained GLBs, 9 foliage pairs, 14 bones, skin weights, 8 clips, morphs, modular outfits, 12 sites, interiors and companions",
 );

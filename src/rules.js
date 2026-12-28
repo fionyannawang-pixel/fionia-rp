@@ -396,6 +396,8 @@ export const jobs = {
   market: 40,
   restaurant: 65,
   clinic: 70,
+  teacher: 90,
+  doctor: 100,
   mall: 55,
   salon: 65,
   delivery: 80,

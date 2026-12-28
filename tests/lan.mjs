@@ -30,6 +30,10 @@ try {
       isMobile: touch,
       hasTouch: touch,
     });
+    p.setDefaultTimeout(10000);
+    p.on("response", (r) => {
+      if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
+    });
     p.on("pageerror", (e) => {
       console.log(e.message);
       errors.push(e.message);
@@ -126,6 +130,7 @@ try {
     await p.waitForFunction(() => FioniaDebug.getState().panel === "bedtime");
   await aligned();
   await click(a, "headHome");
+  await a.locator('[data-act^="flat:claim:"]').first().click();
   for (const p of [a, b])
     await p.waitForFunction(
       () =>
@@ -136,9 +141,32 @@ try {
     );
   await aligned();
   console.log("PASS host sleep and shared 07:00");
+  if ((await get(b)).panel) await close(b);
+  await b.locator('[data-panel="map"]').first().click();
+  await click(b, "travel:home");
+  await b.locator("#prompt").click();
+  await b.waitForFunction(() => FioniaDebug.getState().zone === "lobby");
+  await b.locator("#prompt").click();
+  await click(b, "flat:visit:" + (await get(a)).unit);
+  await b.waitForFunction(() => FioniaDebug.getState().zone === "home");
+  assert(!(await get(b)).canEdit);
+  await a.waitForResponse(
+    async (r) =>
+      r.url().endsWith("/api/sync") &&
+      (await r.json()).players?.some((v) => v.visiting),
+  );
   await open(a);
   await a.locator('[data-act^="permit:"]').first().click();
   await b.waitForFunction(() => FioniaDebug.getState().canEdit);
+  await b.locator('[data-panel="build"]').click();
+  await b.waitForFunction(() => FioniaDebug.getState().panel === "build");
+  await close(a);
+  await a.locator('[data-panel="map"]').click();
+  await click(a, "travel:mall");
+  await b.waitForFunction(() => FioniaDebug.getState().zone === "lobby");
+  assert.equal((await get(b)).panel, null);
+  assert(!(await get(b)).canEdit);
+  console.log("PASS host departure terminates live visitor build panel");
   await open(b);
   await click(b, "leave");
   await a.waitForFunction(() => !FioniaDebug.getState().remote);

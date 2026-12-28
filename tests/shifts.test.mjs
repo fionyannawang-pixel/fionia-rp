@@ -50,6 +50,7 @@ const credentials = ({ code, token }) => ({ code, token });
 import { readFileSync } from "node:fs";
 import {
   roles,
+  jobSite,
   stations,
   drinks,
   dishes,
@@ -83,7 +84,7 @@ assert.equal(old.furniture[1].r, Math.PI / 2);
 migrateWardrobe(old);
 assert.deepEqual(old.avatar, { style: "Russet", hair: "#36345b" });
 assert.equal(old.outfits[0].style, "Russet");
-assert.equal(Object.keys(venues).length, 11);
+assert.equal(Object.keys(venues).length, 13);
 let chairs = 0;
 for (const [id, room] of Object.entries(venues)) {
   for (const [type, x, z, yaw] of room.props) {
@@ -104,9 +105,10 @@ for (const [id, room] of Object.entries(venues)) {
     assert((expected - z) * Math.cos(yaw) > 0.5, id);
   }
 }
-assert.equal(chairs, 28);
-console.log("PASS 28 chairs, legacy placement, rotations, saved navy colour");
+assert.equal(chairs, 30);
+console.log("PASS 30 chairs, legacy placement, rotations, saved navy colour");
 const solution = (q) => {
+  if (q.cards) return q.cards.map((c) => c.answer);
   if (q.items) return q.items;
   if (q.route) return q.route;
   if (q.guests)
@@ -133,10 +135,31 @@ try {
   let amount = 1000;
   for (const k of Object.keys(roles)) {
     const client = credentials(host);
-    const zone = k === "delivery" ? "town" : k;
+    const zone = jobSite(k);
     const move = (x, z) =>
       call("sync", { ...client, player: { zone, x, z, avatar: {} } });
     await move(0, 3);
+    await call("start", { ...client, kind: k, mode: "shift" }, 403);
+    if (["teacher", "doctor"].includes(k)) {
+      await call(
+        "service",
+        { ...client, op: "interview", k, answers: [k.length % 2, 2] },
+        409,
+      );
+      await call("service", {
+        ...client,
+        op: "exam",
+        k,
+        answers: k === "doctor" ? [0, 1, 2] : [1, 0, 2],
+      });
+      await call("start", { ...client, kind: k, mode: "shift" }, 403);
+    }
+    await call("service", {
+      ...client,
+      op: "interview",
+      k,
+      answers: [k.length % 2, 2],
+    });
     const q = await call("start", { ...client, kind: k, mode: "shift" });
     const req = { ...client, nonce: q.nonce };
     assert.equal(q.pay, reward(k, 0));

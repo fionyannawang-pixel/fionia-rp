@@ -457,7 +457,24 @@ export async function ready() {
       asset,
     ),
   );
+  const commons = await asset("commons");
+  for (const o of [...commons.scene.children]) room.scene.add(o);
   const chunks = new Map();
+  // Move trees and their shadows off both southern shopfronts.
+  const border = {
+    Apple004: [20.1, 27],
+    Birch005: [32.6, 24.7],
+    Birch006: [32, 28.6],
+    Birch007: [31.4, 32.3],
+    Birch011: [-20, 27],
+    Birch012: [-32, 28.4],
+    Birch013: [-32.5, 23.6],
+    Linden010: [-31.6, 32.4],
+  };
+  for (const o of town.scene.children) {
+    const pos = border[o.name.replace(".", "")];
+    if (pos) o.position.set(pos[0], o.position.y, pos[1]);
+  }
   town.scene.updateMatrixWorld(true);
   town.scene.traverse((o) => {
     if (!o.isMesh) return;

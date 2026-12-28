@@ -1,3 +1,5 @@
+import { setupCommunity } from "./community.js";
+import { afterShift } from "./services.js";
 import { projectWorld } from "./world.js";
 import { roles } from "./activities.js";
 import { setupShifts } from "./shifts.js";
@@ -293,7 +295,15 @@ try {
     },
   ];
   const name = (p) => T(p.name, p.zh),
-    placeBy = (id) => places.find((p) => p.id === id);
+    placeBy = (id) => {
+      const base = places.find(
+        (p) => p.id === ({ lobby: "home", ward: "clinic" }[id] || id),
+      );
+      if (id === "lobby")
+        return { ...base, name: "Apartment lobby", zh: "公寓大厅" };
+      if (id === "ward") return { ...base, name: "Ward", zh: "住院病房" };
+      return base;
+    };
   function save() {
     try {
       if (roomCode) {
@@ -334,7 +344,9 @@ try {
   function hud() {
     $("stars").textContent = state.stars.toLocaleString();
     $("place").textContent =
-      zone === "town" ? T("Fioni Town", "Fioni 小镇") : name(placeBy(zone));
+      zone === "town"
+        ? T("Fioni Town", "Fioni 小镇")
+        : name(placeBy(zone)) + (zone === "home" ? " · " + flat : "");
     $("clock").textContent =
       String(Math.floor(clock / 60) % 24).padStart(2, "0") +
       ":" +
@@ -401,7 +413,7 @@ try {
         x,
         f + 1.0,
         () => T("Enter ", "进入 ") + name(p),
-        () => enter(p.id),
+        () => enter(p.id === "home" ? "lobby" : p.id),
       );
       labels.push({
         x,
@@ -501,7 +513,7 @@ try {
       return;
     }
     if (!roomWorld && now >= dawnUntil) setHour(clock + dt * 1.8);
-    if (seated && player.seat === "bed" && bedtime(clock)) {
+    if (zone === "home" && seated && player.seat === "bed" && bedtime(clock)) {
       bedtimeRequest = false;
       wakeAt = now + 2300;
       return;
@@ -518,7 +530,13 @@ try {
   function headHome() {
     close();
     stand();
-    enter("home");
+    if (zone !== "lobby") enter("lobby");
+    player.z = 0.65;
+    player.x = 0;
+    sleepAfterDesk = true;
+    open("desk");
+  }
+  function goToBed() {
     const bed = currentFurniture().find(
       (f) =>
         f.kind === "bed" &&
@@ -644,8 +662,16 @@ try {
         z,
         w: swap ? d : w,
         d: swap ? w : d,
-        label: () => T(...label),
-        fn: () => useSeat(kind, x, z, r),
+        label: () =>
+          kind === "bed" && zone === "clinic"
+            ? T("Consultation", "诊室 · 核对号单")
+            : kind === "bed" && zone === "ward"
+              ? T("Rest in bed", "卧床休息")
+              : T(...label),
+        fn: () =>
+          kind === "bed" && zone === "clinic"
+            ? open("examroom")
+            : useSeat(kind, x, z, r),
       });
     }
     if (!["floor", "roof", "door"].includes(kind))
@@ -656,11 +682,17 @@ try {
   }
   let streetCamera;
   function interior(id) {
+    const exit = id === "home" ? "lobby" : id === "ward" ? "clinic" : "town";
     spot(
       0,
       4.2,
-      () => T("Return to town", "返回小镇"),
-      () => enter("town"),
+      () =>
+        exit === "town"
+          ? T("Return to town", "返回小镇")
+          : exit === "lobby"
+            ? T("To lobby", "返回公寓大厅")
+            : T("To reception", "返回医院大厅"),
+      () => enter(exit),
     );
     if (id === "plot") {
       box(0, -0.08, 0, 12, 0.16, 10, "#a9c76b");
@@ -668,6 +700,26 @@ try {
       return;
     }
     const room = venues[id];
+    if (id === "clinic") {
+      spot(
+        -3.84,
+        -0.46,
+        () => T("Consultation", "诊室 · 核对号单"),
+        () => open("examroom"),
+      );
+      spot(
+        3.53,
+        -2.39,
+        () => T("Ward", "前往病房"),
+        () => enter("ward"),
+      );
+      for (const [x, zh, en] of [
+        [-3.84, "诊室", "Exam"],
+        [3.53, "病房 →", "Ward →"],
+      ])
+        labels.push({ x, y: 2.12, z: -2.39, text: () => T(en, zh) });
+    }
+
     for (const rect of room.blocks) hit(...rect);
     for (const [kind, x, z, yaw, color] of room.props)
       furniture(kind, x, z, yaw, { color });
@@ -677,7 +729,10 @@ try {
         z,
         () => T(en, zh),
         () => {
-          if (panel === id && roles[id] && !(id === "salon" && x !== 0))
+          if (panel === "desk") {
+            sleepAfterDesk = false;
+            open("desk");
+          } else if (panel === id && roles[id] && !(id === "salon" && x !== 0))
             open("workplace");
           else open(panel);
         },
@@ -702,6 +757,7 @@ try {
   }
   function enter(id, quiet = false) {
     if (id === zone) return;
+    if (id === "home" && !flat) return;
     stand();
     nearest = null;
     trial = null;
@@ -711,6 +767,12 @@ try {
       return;
     }
     let prev = zone;
+    if (zone === "home") {
+      flat = null;
+      canEdit = false;
+      shared = [];
+      buildRev = -1;
+    }
     clearBuild();
     state.vehicleActive = -1;
     if (streetCamera) {
@@ -723,6 +785,7 @@ try {
       cam.dist = 7.4;
     }
     zone = id;
+    if (id === "lobby") directory = null;
     if (id === "town") {
       let p = placeBy(prev);
       player.x = p.x;
@@ -731,7 +794,7 @@ try {
       player.yaw = 0;
     } else {
       player.x = 0;
-      player.z = 3.1;
+      player.z = id === "lobby" ? 1.82 : 3.1;
       cam.yaw = 0;
       player.yaw = Math.PI;
       if (!state.visited.includes(id)) state.visited.push(id);
@@ -919,6 +982,7 @@ try {
       return;
     }
     lastScene = now;
+    community.tick(now);
     if (trial && now >= trial.until) {
       trial = null;
       carSpeed = 0;
@@ -1207,7 +1271,11 @@ try {
       previewRenderer.dispose();
       previewRenderer = null;
     }
-    if (openExtra(id)) return;
+    if (id === "desk") {
+      deskPanel();
+      return;
+    }
+    if (community.render(id) || openExtra(id)) return;
     activePanel = id;
     keys.clear();
     resetStick();
@@ -1227,6 +1295,13 @@ try {
     } else if (id === "phone") {
       title = "FIONIA";
       const apps = [
+        [
+          "Bag",
+          "背包",
+          "satchel",
+          "#ad794d",
+          "M5 8h14l2 13H3zM8 10V6a4 4 0 0 1 8 0v4",
+        ],
         [
           "Wallet",
           "钱包",
@@ -1315,7 +1390,14 @@ try {
       html = `<div class="island"></div><div class="widget"><b id="phoneClock">${$("clock").textContent}</b><span>${esc($("place").textContent)}</span></div><div class="appGrid">${apps.map(([en, zh, a, c, d]) => `<button data-act="${a}"><i style="--tone:${c}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></i>${T(en, zh)}</button>`).join("")}</div>`;
     } else if (id === "build") {
       title = T("Build & decorate", "建造与装修");
-      if (zone !== "home" && zone !== "plot")
+      if (zone === "home" && roomCode && !canEdit)
+        html = notice(
+          T(
+            "Ask the resident for permission in Friends.",
+            "请住户在手机的好友房间里为你开启协建权限。",
+          ),
+        );
+      else if (zone !== "home" && zone !== "plot")
         html = `<p>${T("Visit your free apartment to decorate it.", "请先进入免费公寓再装修。")}</p>${btn(T("Open map", "打开地图"), "map", "primary")}`;
       else
         html = `<p>${T("Choose an item, move it with the arrows and rotate with R. Confirm to pay.", "选中物品后，用方向键移动，R 旋转，回车确认后扣款。")}</p><div class="tiles">${[
@@ -1341,6 +1423,17 @@ try {
                 .join("")
             : `<p>${T("Nothing placed yet.", "还没有摆放家具。")}</p>`
         }${btn(T("More building tools", "更多建造工具"), "construction")}`;
+      if (
+        roomCode &&
+        zone === "home" &&
+        flat === state.unit &&
+        remote.some((v) => v.visiting)
+      )
+        html =
+          '<div class="row">' +
+          btn(T("Manage guest permissions", "管理访客协建权限"), "friends") +
+          "</div>" +
+          html;
     } else if (id === "cafe") {
       title = T("Petal Café", "花瓣咖啡店");
       html = `<p>${T("Make an order for a customer, or buy a coffee.", "为顾客制作订单，或购买一杯咖啡。")}</p>${btn(T("Start café shift · earn 60 ★", "开始咖啡店工作 · 赚取 60 ★"), "order", "primary")}<div class="row">${btn(T("Buy coffee · 15 ★", "购买咖啡 · 15 ★"), "coffee")}</div>`;
@@ -1449,8 +1542,26 @@ try {
       [
         "Jobs & Stars",
         "职业与 Stars",
-        "Open Jobs on your phone to start a shift. Follow the green markers, then tap the prompt or press E. Tap your order to resume or cancel. Every three completed shifts raise pay by 10 Stars.",
-        "手机 → 职业可直接到岗。到绿色标记旁点击提示或按 E。点击任务条可继续或取消本单。每完成三单同类工作加薪 10 Stars，最多五次。",
+        "Interview in Jobs before starting a shift. Follow the green markers, then tap the prompt or press E. Tap your order to resume or cancel. Every three completed shifts raise pay by 10 Stars.",
+        "手机 → 职业先面试再上岗，医生和老师还要考证。到绿色标记旁点击提示或按 E。点击任务条可继续或取消本单。每完成三单同类工作加薪 10 Stars，最多五次。",
+      ],
+      [
+        "Apartment lobby",
+        "公寓大厅",
+        "Check in at the front desk. Visit a neighbour while they are home. They can grant decorating access from Friends.",
+        "在前台选空房免费入住。回家、串门都从前台选房。住户离开后访客会回到大厅，临时协建授权随本次拜访结束。",
+      ],
+      [
+        "Daily life",
+        "生活与医院",
+        "Shop at counters and eat from the phone bag. At the clinic, take a number, go to the left exam bay when called, then rest in the ward.",
+        "到柜台购物，在手机背包里享用食物。医院前台取号，叫号后去左侧诊室核对症状，再到病房卧床约三秒，点击康复出院。单人可以自助办理。",
+      ],
+      [
+        "Classroom",
+        "学校课堂",
+        "Study at the board, or qualify as a teacher to set a live exercise for other residents in your room.",
+        "在讲台选择上课，自习可积累学习等级。老师通过考证和面试后能出题，同一房间的同学可现场交卷。",
       ],
       [
         "Decoration",
@@ -1467,8 +1578,8 @@ try {
       [
         "Private rooms",
         "私人房间",
-        "Run the included server to create or join an invitation-only experimental room. Do not share codes publicly. Preset phrases and host-approved apartment edits.",
-        "运行附带服务器后可创建或加入邀请码房间。请勿公开邀请码。仅支持预设短语，房主可以授权室友共同装修。",
+        "Run the included server to create or join an invitation-only experimental room. Do not share codes publicly. Preset phrases and resident-approved apartment edits.",
+        "运行附带服务器后可创建或加入邀请码房间。请勿公开邀请码。仅支持预设短语，住户在家时，可在好友房间为当前访客开启或撤回协建。",
       ],
       [
         "Save & privacy",
@@ -1499,7 +1610,7 @@ try {
   function showPlan(k, v) {
     if (!["home", "plot"].includes(zone)) return;
     if (roomCode && zone === "home" && !canEdit) {
-      toast(T("The host must grant access.", "请先让房主授予室友权限。"));
+      toast(T("The resident must grant access.", "请住户在好友房间里授权。"));
       return;
     }
     const dest =
@@ -1668,7 +1779,7 @@ try {
     let item = selected;
     if (roomCode && zone === "home" && !canEdit) {
       toast(
-        T("Ask the host for decorating access.", "需要房主授予室友装修权限。"),
+        T("Ask the resident for decorating access.", "需要住户授予协建权限。"),
       );
       return;
     }
@@ -1703,7 +1814,19 @@ try {
     }
     if (roomCode) {
       actionTask(async () => {
-        const j = await api("build", { op, index: i, item, rev: buildRev });
+        const here = flat,
+          location = zone;
+        const j = await api("build", {
+          unit: here,
+          op,
+          index: i,
+          item,
+          rev: buildRev,
+        });
+        if (here !== flat || zone !== location) {
+          applyProfile(j.profile);
+          return;
+        }
         shared = j.home;
         buildRev = j.buildRev;
         applyProfile(j.profile);
@@ -1742,6 +1865,98 @@ try {
     save();
     open("build");
   }
+  let flat = null,
+    directory = null,
+    enteringFlat = false,
+    sleepAfterDesk = false;
+  function deskPanel() {
+    if (roomCode && !directory) {
+      panelExtra(
+        "desk",
+        T("Reception", "公寓前台"),
+        notice(T("Checking available rooms…", "正在查询空房…")),
+      );
+      return;
+    }
+    const lease = state.unit,
+      here = directory?.here || [],
+      taken = directory?.taken || (lease ? [lease] : []);
+    let html =
+      '<div class="lifeSheet"><section class="lifeCard"><small>FION　/　RESIDENCES</small><b>' +
+      (lease
+        ? T("My apartment", "我的房间") + " · " + lease
+        : T("Choose your free home", "选择一间空房 · 永久免费")) +
+      "</b>" +
+      (lease
+        ? btn(
+            sleepAfterDesk
+              ? T("Go to bed", "回家睡觉")
+              : T("Enter", "进入房间"),
+            "flat:enter:" + lease,
+            "primary",
+          )
+        : "") +
+      "</section>";
+    if (!lease) {
+      html += '<div class="unitGrid">';
+      for (let n = 101; n <= Math.max(112, Math.max(100, ...taken) + 1); n++)
+        html += taken.includes(n)
+          ? "<span>" + n + "　" + T("Taken", "已入住") + "</span>"
+          : btn(n + "　" + T("Free", "入住"), "flat:claim:" + n);
+      html += "</div>";
+    }
+    if (roomCode) {
+      html += "<h3>" + T("Visit neighbours", "拜访邻居") + "</h3>";
+      const others = taken.filter((n) => n !== lease);
+      if (!others.length)
+        html += notice(T("No neighbours yet", "暂时没有其他住户"));
+      for (const n of others) {
+        const resident = here.find((v) => v.unit === n);
+        html +=
+          '<div class="line"><b>' +
+          n +
+          "</b>" +
+          (resident
+            ? btn(
+                T("Visit", "串门") + " · " + resident.id.slice(-4),
+                "flat:visit:" + n,
+              )
+            : T("Away", "不在家")) +
+          "</div>";
+      }
+    }
+    panelExtra("desk", T("Fion Apartments", "Fion 公寓前台"), html + "</div>");
+  }
+  function chooseFlat(a) {
+    if (zone !== "lobby" || busy) return;
+    const [, op, num] = a.split(":"),
+      unit = +num;
+    actionTask(async () => {
+      if (roomCode) {
+        enteringFlat = true;
+        try {
+          await sync(false, true);
+          if (zone !== "lobby" || !roomCode) return;
+          const j = await api("flat", { op, unit });
+          shared = j.home;
+          buildRev = j.buildRev;
+          canEdit = j.editor;
+          state.unit = j.unit;
+          flat = j.flat;
+        } finally {
+          enteringFlat = false;
+        }
+      } else {
+        if (op === "claim" && !state.unit) state.unit = unit;
+        if (unit !== state.unit) return;
+        flat = unit;
+      }
+      close();
+      enter("home");
+      if (op !== "visit" && sleepAfterDesk && bedtime(clock)) goToBed();
+      sleepAfterDesk = false;
+    });
+  }
   let token = "",
     roomHost = false,
     blockedIds = new Set(),
@@ -1758,6 +1973,7 @@ try {
     solo = null,
     revision = -1,
     closetWrite = Promise.resolve(),
+    leaving = false,
     busy = false;
   async function api(path, data = {}) {
     const r = await fetch("/api/" + path, {
@@ -1779,6 +1995,8 @@ try {
     revision = p.revision;
     for (const k of [
       "stars",
+      "unit",
+      "life",
       "pets",
       "vehicles",
       "ownedHomes",
@@ -1833,6 +2051,8 @@ try {
     roomWorld = soloTime = null;
     roomCode = token = selfId = "";
     remote = [];
+    flat = directory = null;
+    community.reset();
     shared = [];
     feed = [];
     items = [];
@@ -1859,7 +2079,9 @@ try {
       networkError = "";
       if (a === "leave") {
         await closetWrite;
-        await api("leave");
+        leaving = true;
+        while (networkBusy) await new Promise((r) => setTimeout(r, 20));
+        if (roomCode) await api("leave");
         logout();
       } else {
         const code =
@@ -1885,6 +2107,8 @@ try {
         state.posts = JSON.parse(
           localStorage.getItem("fionia-room-album") || "[]",
         );
+        community.reset();
+        directory = null;
         roomCode = j.code;
         token = j.token;
         selfId = j.id;
@@ -1904,6 +2128,7 @@ try {
       networkError = e.message;
       open("friends");
     } finally {
+      leaving = false;
       busy = false;
     }
   }
@@ -1913,11 +2138,13 @@ try {
       while (networkBusy && roomCode)
         await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    if (networkBusy || !roomCode) return;
+    if (leaving || networkBusy || !roomCode || (enteringFlat && !afterAction))
+      return;
     networkBusy = true;
     let t = token;
     try {
       const sent = performance.now();
+      const requestedZone = zone;
       const j = await api("sync", {
         revision,
         player: {
@@ -1939,12 +2166,58 @@ try {
         syncing: T("Backing up…", "正在备份…"),
         "pending-retry": T("Retry pending", "备份等待重试"),
       }[j.backup];
+      const visits = () =>
+        remote
+          .filter((v) => v.visiting)
+          .map((v) => v.id + v.editor)
+          .join();
+      const before = visits();
       remote = j.players.filter((p) => !blockedIds.has(p.id));
+      if (before !== visits() && flat === state.unit && zone === "home") {
+        if (activePanel === "friends" || activePanel === "build")
+          open(activePanel);
+        else if (remote.some((v) => v.visiting))
+          toast(
+            T(
+              "Visitor · Manage decorating in Friends",
+              "有访客来啦 · 好友房间可管理协建",
+            ),
+          );
+      }
       const changedHost = roomHost !== j.host;
       roomHost = j.host;
       acceptWorld(j.world, sent);
       if (changedHost && activePanel === "weather") open("weather");
-      canEdit = j.editor;
+      if (requestedZone === zone) {
+        community.update(j.services);
+        if (j.bedRejected && player.seat === "bed") {
+          stand();
+          toast(T("Occupied", "病床已有人了"));
+        }
+        if (
+          zone === "lobby" &&
+          JSON.stringify(directory) !== JSON.stringify(j.directory)
+        ) {
+          directory = j.directory;
+          if (activePanel === "desk") deskPanel();
+        }
+        if (zone === "home" && j.flat !== flat) {
+          close();
+          enter("lobby", true);
+          toast(
+            T("Your host left. Back in the lobby.", "住户已离家，已返回大厅。"),
+          );
+        } else if (zone === "home" && canEdit !== j.editor) {
+          canEdit = j.editor;
+          if (!canEdit) clearPlan();
+          if (activePanel === "build") open("build");
+          toast(
+            canEdit
+              ? T("Decorating enabled", "住户已授权协建")
+              : T("View only", "协建权限已撤回"),
+          );
+        }
+      }
       const received = !invitation && j.invitation;
       invitation = j.invitation;
       remembered = j.remembered;
@@ -1964,7 +2237,7 @@ try {
         feed = j.feed;
         socialPanel("album");
       } else feed = j.feed;
-      if (buildRev < j.buildRev) {
+      if (zone === "home" && flat === j.flat && buildRev < j.buildRev) {
         shared = j.home;
         buildRev = j.buildRev;
         if (zone === "home") {
@@ -1997,12 +2270,12 @@ try {
   }
   function roomControls() {
     return `<h3>${T("Room controls", "房间管理")}</h3><div class="row">${btn(T("Refresh", "刷新玩家"), "friends")}${btn(T("Design shops", "设计小店"), "shops")}${btn("FionGram", "album")}</div>
- ${notice(roomHost ? T("You own this apartment. Grant decorating access to a roommate below.", "你是房主。授权后，室友可以一起装修这间公寓，新增物品由放置者支付。") : canEdit ? T("Roommate · decorating allowed", "室友 · 可以装修房主的公寓") : T("Visitor · view only", "访客 · 可以参观房主的公寓"))}
+ ${notice(T("Check in at the lobby. Residents at home may let visitors decorate. Guests pay for additions.", "在公寓前台选房。住户在家时可授权当前访客协建，新增家具由放置者支付。"))}
  <div class="row">${["Hello!", "Follow me!", "Thank you!", "See you!"].map((p, i) => btn(p, "phrase:" + i)).join("")}</div>
  ${invitation ? `<section class="notice">${T("Keep decorating access next time you join this host?", "接受后，下次用邀请码加入这位房主的房间时仍有装修权限。")}<div class="row">${btn(T("Accept", "同意合住"), "reside", "primary")}${btn(T("Decline", "婉拒"), "decline")}</div></section>` : ""}
  ${remembered ? btn(T("End roommate access", "解除长期合住"), "endstay") : ""}
  ${roomHost && housemates.length ? `<h3>${T("Remembered roommates", "长期室友")}</h3>${housemates.map((v) => `<div class="line">${T("Joined as ", "签约时编号 ")}${esc(v.label)}${btn(T("Revoke", "解除合住"), "forget:" + v.id)}</div>`).join("")}` : ""}
- ${remote.map((p) => `<div class="line"><span>${T("Player", "居民")} ${p.id.slice(-4)}　${esc(p.phrase || "")}</span><div class="row">${roomHost ? btn(p.editor ? T("Revoke", "撤回授权") : T("Make roommate", "授权室友"), "permit:" + p.id) : ""}${roomHost && !p.ongoing ? btn(p.offered ? T("Cancel invite", "撤回邀请") : T("Invite to stay", "邀请长期合住"), "offer:" + p.id) : ""}${btn(T("Block", "屏蔽"), "block:" + p.id)}${btn(T("Report", "举报"), "report:" + p.id)}${roomHost ? btn(T("Remove", "移除"), "kick:" + p.id) : ""}</div></div>`).join("")}`;
+ ${remote.map((p) => `<div class="line"><span>${T("Player", "居民")} ${p.id.slice(-4)}　${esc(p.phrase || "")}</span><div class="row">${p.visiting ? btn(p.editor ? T("Revoke", "撤回授权") : T("Allow decorating", "允许协建"), "permit:" + p.id) : ""}${roomHost && !p.ongoing ? btn(p.offered ? T("Cancel invite", "撤回邀请") : T("Invite to stay", "邀请长期合住"), "offer:" + p.id) : ""}${btn(T("Block", "屏蔽"), "block:" + p.id)}${btn(T("Report", "举报"), "report:" + p.id)}${roomHost ? btn(T("Remove", "移除"), "kick:" + p.id) : ""}</div></div>`).join("")}`;
   }
   function socialPanel(id) {
     let html = "",
@@ -2232,6 +2505,7 @@ try {
     return true;
   }
   function startJob(k) {
+    if (community.apply(k)) return;
     if (work.current()) {
       work.resume();
       return;
@@ -2275,6 +2549,7 @@ try {
         state.career ??= {};
         state.career[q.kind] = (state.career[q.kind] || 0) + 1;
         state.worked++;
+        afterShift(state);
         money(q.pay, q.kind);
       }
       jobTask = null;
@@ -2293,7 +2568,11 @@ try {
   $("panelBody").addEventListener("click", (e) => {
     let a = e.target.closest("[data-act]")?.dataset.act;
     if (!a) return;
-    if (work.act(a) || extraAction(a)) return;
+    if (a.startsWith("flat:")) {
+      chooseFlat(a);
+      return;
+    }
+    if (community.act(a) || work.act(a) || extraAction(a)) return;
     if (a === "done") {
       back();
       return;
@@ -2309,6 +2588,7 @@ try {
       if (confirm(T("Reset all local progress?", "确定重置所有本地进度？"))) {
         work.clear();
         state = fresh();
+        community.reset();
         furnish(state);
         clearBuild();
         save();
@@ -2661,7 +2941,7 @@ try {
   }
   function drawCompanions(b, now, dt) {
     const avoid = [player];
-    if (zone === "home") {
+    if (zone === "home" && flat === state.unit) {
       state.pets.forEach((pet, i) => {
         if (i === state.petActive) return;
         let at = petSpots[i];
@@ -3508,7 +3788,29 @@ try {
     return false;
   }
 
+  const community = setupCommunity({
+    T,
+    btn,
+    open,
+    close,
+    panelExtra,
+    actionTask,
+    toast,
+    save,
+    clearBuild,
+    money,
+    enter,
+    travel,
+    applyProfile,
+    get: () => ({ state, zone, player, roomCode, activePanel, busy }),
+    online: async (action, data) => {
+      await sync(false, true);
+      return api(action, data);
+    },
+    start: (k) => work.act("duty:take:" + k),
+  });
   const work = setupShifts({
+    community,
     $,
     T,
     btn,
@@ -3544,6 +3846,7 @@ try {
         state.career ??= {};
         state.career[q.kind] = (state.career[q.kind] || 0) + 1;
         state.worked++;
+        afterShift(state);
         money(q.pay, q.kind);
       }
       save();
@@ -3558,6 +3861,10 @@ try {
     getRenderInfo: () => renderer.info(),
     getState: () => ({
       canEdit,
+      flat,
+      unit: state.unit,
+      life: structuredClone(state.life),
+      services: structuredClone(community.info()),
       buildRev,
       career: state.career,
       items: items.length,

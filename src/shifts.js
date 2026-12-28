@@ -1,5 +1,6 @@
 import {
   answerWord,
+  jobSite,
   roles,
   order,
   matches,
@@ -55,7 +56,7 @@ export function setupShifts(ctx) {
     ).join("");
   const stage = (k) => Math.min(6, 1 + Math.floor(count(k) / 3));
   const cash = (k) => reward(k, count(k)) + " ★";
-  const where = (k) => (k === "delivery" ? "town" : k);
+  const where = jobSite;
   const cta = (k) =>
     '<button class="shiftRow" style="--accent:' +
     roles[k][5] +
@@ -65,6 +66,8 @@ export function setupShifts(ctx) {
     roles[k][4] +
     "</span><div><b>" +
     title(k) +
+    " · " +
+    ctx.community.status(k) +
     "</b><small>" +
     desc(k) +
     "</small><em>Lv. " +
@@ -102,6 +105,7 @@ export function setupShifts(ctx) {
       resume();
       return;
     }
+    if (ctx.community.apply(k)) return;
     actionTask(async () => {
       close();
       ctx.arrive(where(k));
@@ -567,14 +571,16 @@ export function setupShifts(ctx) {
           q
             ? hint()
             : T(
-                "Pick a role to start on site. Every 3 shifts bring a raise, up to Lv. 6.",
-                "选一份工作直接到岗。每完成 3 单加薪一次，最高 6 级。",
+                "Interview first. Teachers and doctors need licences. Every 3 shifts bring a raise, up to Lv. 6.",
+                "先面试，医生和老师须先考证。每完成 3 单加薪一次，最高 6 级。",
               ),
         ) +
         (q ? "" : Object.keys(roles).map(cta).join(""));
     } else if (id === "workplace" && roles[k]) {
       head = site(k);
-      body = q ? backToWork() : ticket(title(k), desc(k)) + cta(k);
+      body =
+        ctx.community.workplace(k) +
+        (q ? backToWork() : ticket(title(k), desc(k)) + cta(k));
       const alt = {
         salon: ["Style yourself", "给自己换发型", "salon"],
         mall: ["Shop clothes", "选购服装", "fashion"],
@@ -622,7 +628,27 @@ export function setupShifts(ctx) {
         );
     } else if (id === "shift" && q) {
       head = title(q.kind) + "　·　" + q.pay + " ★";
-      if (q.style) body = wardrobe(q);
+      if (q.cards) {
+        const card = q.cards[q.answers.length];
+        body = card
+          ? ticket(
+              T("Card ", "任务卡 ") +
+                (q.answers.length + 1) +
+                " / " +
+                q.cards.length,
+              card.prompt,
+            ) +
+            "<p>" +
+            (q.kind === "doctor"
+              ? T(
+                  "Match the symbol on the care card",
+                  "按病房单上的图案选护理贴",
+                )
+              : T("Is the answer correct?", "这份作业算对了吗？")) +
+            "</p>" +
+            row(q.options.map((v, i) => button(v, "grade:" + i)).join(""))
+          : button(T("Submit", "提交"), "submitcards", true);
+      } else if (q.style) body = wardrobe(q);
       else if (q.words)
         body =
           q.answers.length === q.words.length
@@ -665,6 +691,16 @@ export function setupShifts(ctx) {
     const error = () =>
       toast(T("Check the ticket and try again.", "再看看任务单，可以重试。"));
     switch (verb) {
+      case "grade":
+        if (q.cards[q.answers.length]?.answer !== i) {
+          error();
+          return true;
+        }
+        q.answers.push(i);
+        break;
+      case "submitcards":
+        finish(q.answers);
+        return true;
       case "cancel":
         clear();
         close();

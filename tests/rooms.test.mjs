@@ -33,6 +33,7 @@ const stop = async () => {
   }
 };
 const call = async (a, b = {}, status = 200) => {
+  if (a === "build") b.unit ??= 101;
   const res = await fetch("http://127.0.0.1:" + port + "/api/" + a, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -58,6 +59,15 @@ try {
       ...m,
       player: { x: 0, z: 3.1, zone, avatar: { style: "sweep", eyeTilt: 0.27 } },
     });
+  async function desk(m, op, unit = 101, status = 200) {
+    await call("sync", { ...m, player: { zone: "lobby", x: 0, z: 1 } });
+    return call("flat", { ...m, op, unit }, status);
+  }
+  assert(!(await sync(b)).flat);
+  await desk(b, "visit", 101, 409);
+  await desk(a, "claim");
+  await desk(b, "claim", 101, 409);
+  await desk(b, "visit");
   let s = await sync(a),
     u = await sync(b);
   assert.equal(s.profile.stars, 1000);
@@ -145,6 +155,13 @@ try {
   );
   await call("start", { ...b, kind: "market" }, 409);
   await sync(b, "market");
+  await call("start", { ...b, kind: "market" }, 403);
+  await call("service", {
+    ...b,
+    op: "interview",
+    k: "market",
+    answers: [0, 2],
+  });
   const task = await call("start", { ...b, kind: "market" });
   assert(!("answer" in task));
   await new Promise((r) => setTimeout(r, 610));
@@ -220,6 +237,10 @@ try {
   assert.deepEqual(again.profile.unlocks, ["petal"]);
   const back = credentials(again),
     h = credentials(home);
+  assert(!(await sync(back)).editor);
+  await desk(back, "visit", 101, 409);
+  await desk(h, "enter");
+  await desk(back, "visit");
   assert((await sync(back)).editor);
   await call("endstay", back);
   assert(!(await sync(back)).editor);
@@ -249,6 +270,8 @@ try {
     ...h,
     player: { zone: "home", avatar, pet: "hamster" },
   });
+  assert.equal((await sync(credentials(guest))).players[0].pet, null);
+  await desk(credentials(guest), "visit");
   const shown = (await sync(credentials(guest))).players.find(
     (v) => v.id === home.id,
   );

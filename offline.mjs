@@ -16,6 +16,9 @@ const modules = [
   "src/engine.js",
   "src/venues.js",
   "src/activities.js",
+  "src/world.js",
+  "src/services.js",
+  "src/community.js",
   "src/shifts.js",
   "src/game.js",
 ];
@@ -62,7 +65,8 @@ const html = (await read("index.html"))
   )
   .replace('<script type="module" src="src/game.js"></script>', () => boot);
 const output =
-  process.argv[2] || fileURLToPath(new URL("../FIONIA-V1.2-Play.html", base));
+  process.argv[2] ||
+  fileURLToPath(new URL("../FIONIA-RP-1.2.6-Play.html", base));
 await writeFile(
   output,
   html + "\n<!--\n" + (await read("vendor/LICENSE")) + "\n-->\n",

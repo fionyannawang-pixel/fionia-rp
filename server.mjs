@@ -1,3 +1,13 @@
+import {
+  initLife,
+  service,
+  serviceTick,
+  endLesson,
+  qualified,
+  afterShift,
+  onBed,
+} from "./src/services.js";
+import { jobSite } from "./src/activities.js";
 import { newWorld, projectWorld, setWorld } from "./src/world.js";
 import { bedtime } from "./src/rules.js";
 import { order, validStop, canFinish } from "./src/activities.js";
@@ -43,6 +53,8 @@ function clean(p) {
     yaw: finite(p?.yaw, -7, 7, 0),
     zone: [
       "town",
+      "lobby",
+      "ward",
       "home",
       "cafe",
       "school",
@@ -188,6 +200,8 @@ const dress = (a) => {
 const presets = ["Hello!", "Follow me!", "Thank you!", "See you!"];
 const zones = [
   "town",
+  "lobby",
+  "ward",
   "home",
   "cafe",
   "school",
@@ -221,6 +235,7 @@ function freshAccount() {
   };
 }
 function profile(p) {
+  initLife(p);
   let { blocked, residents, ...publicToOwner } = p;
   return publicToOwner;
 }
@@ -235,6 +250,8 @@ const access = (owner, key) => owner.residents?.find((e) => e.key === key);
 function forget(owner, key) {
   owner.residents = (owner.residents || []).filter((e) => e.key !== key);
 }
+import { apartments } from "./apartments.mjs";
+const { leaveFlat, housing } = apartments(db, fail, commit);
 function member(r, secret) {
   const key = accountKey(secret);
   if (!db.profiles[key]) fail(403, "无效的存档凭证");
@@ -250,7 +267,8 @@ function member(r, secret) {
       player: null,
       phraseAt: 0,
       phrase: "",
-      editor: !!(r.host && access(db.profiles[r.members.get(r.host).key], key)),
+      helpers: new Set(),
+      buildRev: 0,
       lastJob: 0,
     };
   r.members.set(t, m);
@@ -259,6 +277,8 @@ function member(r, secret) {
 }
 function remove(r, t) {
   let m = r.members.get(t);
+  if (r.teacher === m) endLesson(r);
+  leaveFlat(r, m);
   r.members.delete(t);
   r.items = r.items.filter((i) => i.seller !== m.id);
   r.feed = r.feed.filter((i) => i.author !== m.id);
@@ -266,17 +286,14 @@ function remove(r, t) {
     r.host = r.members.keys().next().value;
     for (const v of r.members.values()) {
       v.offered = false;
-      v.editor = !!access(db.profiles[r.members.get(r.host).key], v.key);
     }
-    r.edits = [];
-    r.redos = [];
-    r.buildRev++;
   }
 }
 function prune() {
   for (const [code, r] of rooms) {
     for (const [t, v] of r.members)
       if (Date.now() - v.last > 60000) remove(r, t);
+      else if (v.flat && Date.now() - v.last > 12000) leaveFlat(r, v);
     if (!r.members.size) rooms.delete(code);
   }
 }
@@ -313,9 +330,7 @@ function handle(action, b) {
         host: null,
         items: [],
         feed: [],
-        edits: [],
-        redos: [],
-        buildRev: 0,
+        nextTicket: 0,
       };
     }
     const secret = b.secret || token();
@@ -364,6 +379,8 @@ function handle(action, b) {
     remove(r, b.token);
     return { ok: true };
   }
+  const house = housing(r, m);
+  if (action === "flat") return house.enter(b);
   if (action === "world") {
     if (!host) fail(403, "只有房主可以调整时间和天气");
     const updated = setWorld(r.world, b.kind, b.value);
@@ -373,7 +390,11 @@ function handle(action, b) {
     return { world: updated };
   }
   if (action === "sync") {
-    m.player = clean(b.player);
+    const next = clean(b.player);
+    if (next.zone !== "home") leaveFlat(r, m);
+    else if (!house.verify())
+      Object.assign(next, { zone: "lobby", x: 0, z: 1 });
+    m.player = next;
     if (
       Object.hasOwn(catalog, m.player.avatar.outfit) &&
       !p.unlocks.includes(m.player.avatar.outfit)
@@ -385,6 +406,21 @@ function handle(action, b) {
     m.player.act = ["dance", "wave", "sit", "rest"].includes(b.player?.act)
       ? b.player.act
       : "";
+    if (
+      next.zone === "ward" &&
+      next.seat === "bed" &&
+      (!onBed(next) ||
+        [...r.members.values()].some(
+          (v) =>
+            v !== m &&
+            v.player?.zone === "ward" &&
+            v.player.seat === "bed" &&
+            v.player.x * next.x > 0,
+        ))
+    ) {
+      next.seat = null;
+      next.act = "";
+    }
     m.player.pet = p.pets.find((v) => v.type === b.player?.pet)?.type;
     m.player.car =
       m.player.zone === "town"
@@ -402,6 +438,7 @@ function handle(action, b) {
     // Only the host can advance the whole room overnight.
     if (
       host &&
+      m.flat === m &&
       m.player.zone === "home" &&
       m.player.seat === "bed" &&
       m.player.act === "rest" &&
@@ -418,20 +455,26 @@ function handle(action, b) {
       world,
       backup: mirror?.state() || "local",
       host,
-      editor: host || m.editor,
+      ...house.view(),
+      services: serviceTick(r, m, Date.now()),
+      bedRejected:
+        next.zone === "ward" && b.player?.seat === "bed" && !next.seat,
       invitation: !host && !!m.offered,
       remembered: !host && !!access(owner, m.key),
       housemates: host
         ? (owner.residents || []).map(({ id, label }) => ({ id, label }))
         : [],
-      buildRev: r.buildRev,
-      home: owner.furniture,
+
       players: [...r.members.values()]
         .filter((v) => v !== m && v.player && visible(v))
         .map((v) => ({
           ...v.player,
           id: v.id,
-          editor: v.editor,
+          editor: m.flat === m && v.flat === m && !!house.canHelp(m, v),
+          visiting: m.flat === m && v.flat === m,
+          ...(v.flat && v.flat !== m.flat
+            ? { zone: "private", x: 0, z: 0, seat: null, act: "", pet: null }
+            : {}),
           ongoing: host && !!access(owner, v.key),
           offered: host && !!v.offered,
           phrase: Date.now() - v.phraseAt < 12000 ? v.phrase : "",
@@ -462,11 +505,9 @@ function handle(action, b) {
       if (list.length >= 8) fail(409, "长期室友名额已满");
       if (!access(owner, m.key))
         list.push({ id: randomCode(), key: m.key, label: m.id.slice(-4) });
-      m.editor = true;
       commit();
     }
     m.offered = false;
-    r.buildRev++;
     return { ok: true };
   }
   if (action === "endstay" || action === "forget") {
@@ -478,18 +519,16 @@ function handle(action, b) {
     forget(owner, entry.key);
     for (const v of r.members.values())
       if (v.key === entry.key) {
-        v.editor = false;
         v.offered = false;
       }
     commit();
-    r.buildRev++;
     return { ok: true };
   }
   if (["kick", "report", "permit", "block", "offer"].includes(action)) {
     const pair = find(b.id);
     if (!pair) fail(404, "找不到该玩家");
     const [t, target] = pair;
-    if (["kick", "permit"].includes(action) && !host) fail(403, "仅房主可操作");
+    if (action === "kick" && !host) fail(403, "仅房主可操作");
     if (action === "offer") {
       if (!host || !visible(target))
         fail(403, "仅限房主向未屏蔽的成员发出邀请");
@@ -502,25 +541,25 @@ function handle(action, b) {
       remove(r, t);
     }
     if (action === "permit") {
-      if (!visible(target)) fail(403, "已屏蔽的成员不能装修");
-      target.editor = !!b.allow;
-      if (!target.editor) {
+      if (!visible(target) || house.verify() !== m || target.flat !== m)
+        fail(403, "仅住户在家时可授权当前访客");
+      if (b.allow === true) m.helpers.add(target);
+      else {
+        m.helpers.delete(target);
         target.offered = false;
-        forget(owner, target.key);
+        forget(p, target.key);
         commit();
       }
-      r.buildRev++;
     }
     if (action === "block") {
+      if (target.flat === m) leaveFlat(r, target);
+      if (m.flat === target) leaveFlat(r, m);
       if (!p.blocked.includes(target.key)) p.blocked.push(target.key);
       forget(p, target.key);
       forget(db.profiles[target.key], m.key);
       if (host || t === r.host) {
         target.offered = m.offered = false;
-        r.buildRev++;
       }
-      if (host) target.editor = false;
-      else if (t === r.host) m.editor = false;
       commit();
     }
     if (action === "report") {
@@ -627,14 +666,29 @@ function handle(action, b) {
     r.items = r.items.filter((i) => i !== item);
     return { profile: profile(p) };
   }
+  if (action === "service") {
+    if (!m.player) fail(409, "尚未进入小镇");
+    const other = r.members;
+    if (["call", "refer"].includes(b.op)) {
+      const patient = [...other.values()].find((v) => v.visit?.number === b.i);
+      if (!visible(patient)) fail(403, "无法处理此号单");
+    }
+    service(p, m.player, b, change, Date.now(), r, m);
+    p.revision++;
+    commit();
+    return { profile: profile(p), services: serviceTick(r, m, Date.now()) };
+  }
   if (action === "start") {
     const k = b.kind;
     if (
       !Object.hasOwn(jobs, k) ||
       !m.player ||
-      (k !== "delivery" && m.player.zone !== k)
+      (k !== "delivery" && m.player.zone !== jobSite(k))
     )
       fail(409, "请先到达工作地点");
+    if (!qualified(p, k)) fail(403, "请先完成资格考核和面试");
+    if (["doctor", "teacher"].includes(k) && b.mode !== "shift")
+      fail(409, "请选择完整班次");
     if (Date.now() - m.lastJob < 2200) fail(429, "稍后可接下一单");
     if (b.mode === "shift") {
       const nonce = randomCode(),
@@ -673,23 +727,29 @@ function handle(action, b) {
     change(p, reward(t.kind, n), t.kind);
     p.career[t.kind] = n + 1;
     p.worked++;
+    afterShift(p);
     commit();
     return { profile: profile(p) };
   }
   if (action === "build") {
     const zone = m.player?.zone,
-      plot = zone === "plot";
+      plot = zone === "plot",
+      resident = house.verify();
     if (
       plot
         ? !p.ownedHomes.includes("plot")
-        : zone !== "home" || (!host && !m.editor)
+        : zone !== "home" || !resident || !house.view().editor
     )
       fail(403, "没有装修权限");
-    if (!plot && b.rev !== r.buildRev) fail(409, "房间刚刚更新，请重试");
-    const home = plot ? p : owner,
+    if (
+      !plot &&
+      (b.rev !== resident.buildRev || b.unit !== db.profiles[resident.key].unit)
+    )
+      fail(409, "房间刚刚更新，请重试");
+    const home = plot ? p : db.profiles[resident.key],
       field = plot ? "plot" : "furniture",
       list = home[field];
-    const log = plot ? m : r;
+    const log = plot ? (m.land ??= {}) : resident;
     log.edits ??= [];
     log.redos ??= [];
     if (b.op === "undo" || b.op === "redo") {
@@ -722,7 +782,10 @@ function handle(action, b) {
         };
         if (b.op !== "place" && f.kind !== list[i].kind) fail(400, "物品不符");
         const people = [...r.members.values()]
-          .filter((v) => v.player?.zone === zone && (!plot || v === m))
+          .filter(
+            (v) =>
+              v.player?.zone === zone && (plot ? v === m : v.flat === resident),
+          )
           .map((v) => v.player);
         const recolor =
           b.op === "paint" &&
@@ -747,9 +810,9 @@ function handle(action, b) {
       home[field] = next;
     }
     home.revision++;
-    if (!plot) r.buildRev++;
+    if (!plot) resident.buildRev++;
     commit();
-    return { profile: profile(p), home: owner.furniture, buildRev: r.buildRev };
+    return { profile: profile(p), ...house.view() };
   }
   if (action === "spend") {
     const { kind: k, index: i, value: v } = b;
