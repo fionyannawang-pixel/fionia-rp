@@ -1,3 +1,5 @@
+import { newWorld, projectWorld, setWorld } from "./src/world.js";
+import { bedtime } from "./src/rules.js";
 import { order, validStop, canFinish } from "./src/activities.js";
 import http from "node:http";
 import fs from "node:fs/promises";
@@ -307,6 +309,7 @@ function handle(action, b) {
       } while (rooms.has(code));
       r = {
         members: new Map(),
+        world: newWorld(b.world),
         host: null,
         items: [],
         feed: [],
@@ -333,6 +336,7 @@ function handle(action, b) {
     rooms.set(code, r);
     return {
       code,
+      world: projectWorld(r.world),
       token: t,
       secret,
       host: t === r.host,
@@ -360,6 +364,14 @@ function handle(action, b) {
     remove(r, b.token);
     return { ok: true };
   }
+  if (action === "world") {
+    if (!host) fail(403, "只有房主可以调整时间和天气");
+    const updated = setWorld(r.world, b.kind, b.value);
+    if (!updated) fail(400, "无效的房间设置");
+    r.world = updated;
+    if (b.kind === "hour") m.sleepStart = null;
+    return { world: updated };
+  }
   if (action === "sync") {
     m.player = clean(b.player);
     if (
@@ -385,7 +397,25 @@ function handle(action, b) {
       p.avatar = m.player.avatar;
       commit();
     }
+    const now = performance.now();
+    let world = projectWorld(r.world, now);
+    // Only the host can advance the whole room overnight.
+    if (
+      host &&
+      m.player.zone === "home" &&
+      m.player.seat === "bed" &&
+      m.player.act === "rest" &&
+      (bedtime(world.minutes) || m.sleepStart != null)
+    ) {
+      if (m.sleepStart == null || now - m.lastRest > 3500) m.sleepStart = now;
+      m.lastRest = now;
+      if (now - m.sleepStart >= 2300) {
+        world = r.world = { ...world, minutes: 420, dawns: world.dawns + 1 };
+        m.sleepStart = null;
+      }
+    } else m.sleepStart = null;
     return {
+      world,
       backup: mirror?.state() || "local",
       host,
       editor: host || m.editor,
@@ -776,9 +806,15 @@ function handle(action, b) {
   fail(404, "Unknown action");
 }
 // Private forwarded ports terminate HTTPS before reaching the loopback server.
-const forwardedOrigin = process.env.CODESPACES === "true" && process.env.CODESPACE_NAME
-  ? "https://" + process.env.CODESPACE_NAME + "-" + port + "." + (process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN || "app.github.dev")
-  : null;
+const forwardedOrigin =
+  process.env.CODESPACES === "true" && process.env.CODESPACE_NAME
+    ? "https://" +
+      process.env.CODESPACE_NAME +
+      "-" +
+      port +
+      "." +
+      (process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN || "app.github.dev")
+    : null;
 export async function serveGame(req, res) {
   try {
     let url = new URL(req.url, "http://localhost");

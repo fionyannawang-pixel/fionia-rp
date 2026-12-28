@@ -1,3 +1,4 @@
+import { projectWorld } from "./world.js";
 import { roles } from "./activities.js";
 import { setupShifts } from "./shifts.js";
 import { venues } from "./venues.js";
@@ -451,7 +452,43 @@ try {
     clock = minutes % 1440;
     if (!bedtime(clock)) bedtimeRequest = false;
   }
+  let roomWorld = null,
+    soloTime = null;
+  function acceptWorld(w, sent) {
+    if (!w || (roomWorld && w.stamp < roomWorld.stamp)) return;
+    const now = performance.now();
+    const previous = roomWorld;
+    roomWorld = { ...w, local: now - Math.min(1000, (now - sent) / 2) };
+    wakeAt = dawnUntil = 0;
+    if (!previous) {
+      clock = w.minutes;
+      bedtimeRequest = false;
+    }
+    applyRoomTime(now);
+    if (previous && w.dawns !== previous.dawns) {
+      if (player.seat === "bed") stand();
+      toast(T("Good morning · 07:00", "早上好，07:00 了！"));
+    }
+    if (activePanel === "bedtime" && !bedtime(clock)) close();
+  }
+  function applyRoomTime(now) {
+    const w = projectWorld(roomWorld, roomWorld.stamp + now - roomWorld.local);
+    setHour(w.minutes);
+    const refresh =
+      activePanel === "weather" &&
+      (state.weather !== w.weather || state.weatherAuto !== w.auto);
+    state.weather = w.weather;
+    state.weatherAuto = w.auto;
+    if (refresh) open("weather");
+  }
   function advanceTime(now, dt) {
+    if (roomWorld) {
+      applyRoomTime(now);
+      if (seated && player.seat === "bed") {
+        bedtimeRequest = false;
+        return;
+      }
+    }
     if (wakeAt) {
       if (now >= wakeAt) {
         wakeAt = 0;
@@ -463,7 +500,7 @@ try {
       }
       return;
     }
-    if (now >= dawnUntil) setHour(clock + dt * 1.8);
+    if (!roomWorld && now >= dawnUntil) setHour(clock + dt * 1.8);
     if (seated && player.seat === "bed" && bedtime(clock)) {
       bedtimeRequest = false;
       wakeAt = now + 2300;
@@ -1787,6 +1824,13 @@ try {
   }
   function logout() {
     clearPlan();
+    if (roomWorld) {
+      if (seated) stand();
+      clock = soloTime.minutes;
+      weatherTick = performance.now() - soloTime.elapsed;
+      bedtimeRequest = false;
+    }
+    roomWorld = soloTime = null;
     roomCode = token = selfId = "";
     remote = [];
     shared = [];
@@ -1821,8 +1865,21 @@ try {
         const code =
             a === "join" ? $("joinCode").value.trim().toUpperCase() : "",
           secret = localStorage.getItem("fionia-resident") || undefined;
-        const j = await api(a, { code, secret });
+        const sent = performance.now();
+        const j = await api(a, {
+          code,
+          secret,
+          world:
+            a === "create"
+              ? {
+                  minutes: clock,
+                  weather: state.weather,
+                  auto: state.weatherAuto,
+                }
+              : undefined,
+        });
         localStorage.setItem("fionia-resident", j.secret);
+        soloTime = { minutes: clock, elapsed: performance.now() - weatherTick };
         solo = state;
         state = { ...fresh(), lang: solo.lang, avatar: { ...solo.avatar } };
         state.posts = JSON.parse(
@@ -1832,6 +1889,7 @@ try {
         token = j.token;
         selfId = j.id;
         roomHost = j.host;
+        acceptWorld(j.world, sent);
         remote = [];
         jobTask = null;
         work.clear();
@@ -1859,6 +1917,7 @@ try {
     networkBusy = true;
     let t = token;
     try {
+      const sent = performance.now();
       const j = await api("sync", {
         revision,
         player: {
@@ -1881,7 +1940,10 @@ try {
         "pending-retry": T("Retry pending", "备份等待重试"),
       }[j.backup];
       remote = j.players.filter((p) => !blockedIds.has(p.id));
+      const changedHost = roomHost !== j.host;
       roomHost = j.host;
+      acceptWorld(j.world, sent);
+      if (changedHost && activePanel === "weather") open("weather");
       canEdit = j.editor;
       const received = !invitation && j.invitation;
       invitation = j.invitation;
@@ -2652,7 +2714,7 @@ try {
     b.weather = zone === "town" ? state.weather : "clear";
   }
   function updateWeather(now) {
-    if (state.weatherAuto && now - weatherTick > 90000) {
+    if (!roomWorld && state.weatherAuto && now - weatherTick > 90000) {
       weatherTick = now;
       let types = ["sunny", "cloudy", "rain", "snow"];
       state.weather = types[(types.indexOf(state.weather) + 1) % types.length];
@@ -3033,7 +3095,7 @@ try {
     }
     if (id === "bedtime") {
       title = T("It’s 22:00 · Time for bed?", "22:00 了，要回家睡觉吗？");
-      html = `<p>${T("Go to Fion Apartments, change into pajamas and sleep until 07:00. You can also choose a bed yourself until 04:00.", "回 Fion 公寓，换上睡衣，一觉睡到早上 07:00。也可以继续玩，凌晨 04:00 前再自己上床。")}</p><div class="row">${btn(T("Stay up", "再玩一会儿"), "done")}${btn(T("Go home and sleep", "回家睡觉"), "headHome", "primary")}</div>`;
+      html = `<p>${roomWorld && !roomHost ? T("Rest in a free bed. The whole room wakes at 07:00 when the host sleeps.", "可以回家找空床休息。房主入睡后，整个房间一起进入早上 07:00。") : T("Go to Fion Apartments, change into pajamas and sleep until 07:00. You can also choose a bed yourself until 04:00.", "回 Fion 公寓，换上睡衣，一觉睡到早上 07:00。也可以继续玩，凌晨 04:00 前再自己上床。")}</p><div class="row">${btn(T("Stay up", "再玩一会儿"), "done")}${btn(T("Go home and sleep", "回家睡觉"), "headHome", "primary")}</div>`;
     } else if (id === "pets") {
       title = T("Clover Pets", "宠物中心");
       html = `<div class="tiles">${Object.entries(petTypes)
@@ -3046,18 +3108,29 @@ try {
       html = `${roomCode ? "" : btn(trial ? T("End test drive", "结束试驾") : T("Free 60 s test drive", "免费试驾 60 秒"), "trial", "primary")}<div class="tiles">${cars.map(([k, en, c]) => tile(en, c + " ★", "buyCar:" + k)).join("")}</div><h3>Garage</h3>${state.vehicles.map((v, i) => `<div class="line">${esc(v.name)} ${btn(state.vehicleActive === i ? T("Park", "停车") : T("Drive", "驾驶"), "drive:" + i)}</div>`).join("")}<p>${T("W/S accelerate and reverse · A/D steer · Space brakes.", "W / S 加速和倒车，A / D 转向，空格刹车。")}</p>`;
     } else if (id === "weather") {
       title = T("Weather", "天气");
-      html = `<h3>${esc(state.weather)}</h3><p>${T("Automatic weather changes every 90 seconds.", "自动天气每90秒变化。")}</p><div class="row">${["sunny", "cloudy", "rain", "snow", "auto"].map((w) => btn(T(w, { sunny: "晴天", cloudy: "多云", rain: "下雨", snow: "下雪", auto: "自动" }[w]), "weather:" + w)).join("")}</div>`;
-      html += `<h3>${T("Light & time", "光照与时间")}</h3><p>${T("Pick the time for your own view. The day keeps moving.", "设置自己画面中的时间，小镇时钟会继续走动。")}</p><div class="row">${[
-        [6.6, "Dawn", "晨曦"],
-        [9, "Morning", "上午"],
-        [13, "Noon", "午后"],
-        [18.25, "Sunset", "夕阳"],
-        [21, "Night", "灯火夜色"],
-        [22, "22:00", "22:00 · 睡前"],
-        [2, "02:00", "02:00 · 凌晨"],
-      ]
-        .map(([n, en, zh]) => btn(T(en, zh), "hour:" + n))
-        .join("")}</div>`;
+      const sky = T(
+        state.weather,
+        { sunny: "晴天", cloudy: "多云", rain: "下雨", snow: "下雪" }[
+          state.weather
+        ],
+      );
+      const label = sky + (state.weatherAuto ? T(" · Auto", " · 自动") : "");
+      if (roomWorld && !roomHost) {
+        html = `<h3>${esc(label)}</h3><p>${T("The room shares time and weather. The host controls changes and overnight sleep.", "同房间共享时间和天气。房主可以调整设置，夜里房主睡觉后，大家一起进入早上 7 点。")}</p>`;
+      } else {
+        html = `<h3>${esc(label)}</h3><p>${T("Automatic weather changes every 90 seconds.", "自动天气每90秒变化。")}</p><div class="row">${["sunny", "cloudy", "rain", "snow", "auto"].map((w) => btn(T(w, { sunny: "晴天", cloudy: "多云", rain: "下雨", snow: "下雪", auto: "自动" }[w]), "weather:" + w)).join("")}</div>`;
+        html += `<h3>${T("Light & time", "光照与时间")}</h3><p>${roomWorld ? T("Changes apply to everyone. Sleeping at night advances the room to 07:00.", "更改会同步给全房间。夜里房主睡觉后，大家一起进入早上 7 点。") : T("Pick the time for your own view. The day keeps moving.", "设置自己画面中的时间，小镇时钟会继续走动。")}</p><div class="row">${[
+          [6.6, "Dawn", "晨曦"],
+          [9, "Morning", "上午"],
+          [13, "Noon", "午后"],
+          [18.25, "Sunset", "夕阳"],
+          [21, "Night", "灯火夜色"],
+          [22, "22:00", "22:00 · 睡前"],
+          [2, "02:00", "02:00 · 凌晨"],
+        ]
+          .map(([n, en, zh]) => btn(T(en, zh), "hour:" + n))
+          .join("")}</div>`;
+      }
     } else if (id === "properties") {
       title = T("Properties", "房屋");
       html = `<div class="line">${T("Starter apartment", "新手公寓")} <b>FREE</b></div><div class="line">${T("Building plot", "建造地皮")} ${state.ownedHomes.includes("plot") ? "Owned" : btn("5000 ★", "buyHome:plot")}</div>${btn(T("Map", "地图"), "map")}${notice(T("The room host can grant apartment editing access in Friends.", "房主可在私人房间内授予室友公寓装修权限。"))}`;
@@ -3360,6 +3433,22 @@ try {
       }
       return true;
     }
+    if (roomWorld && v !== undefined && (k === "hour" || k === "weather")) {
+      if (roomHost)
+        actionTask(async () => {
+          const sent = performance.now(),
+            t = token;
+          const j = await api("world", {
+            kind: k,
+            value: k === "hour" ? Number(v) * 60 : v,
+          });
+          if (t !== token) return;
+          acceptWorld(j.world, sent);
+          if (k === "hour" && activePanel === "weather") close();
+          hud();
+        });
+      return true;
+    }
     if (k === "hour") {
       dawnUntil = 0;
       setHour(Number(v) * 60);
@@ -3367,7 +3456,7 @@ try {
       hud();
       return true;
     }
-    if (k === "weather") {
+    if (k === "weather" && v !== undefined) {
       state.weatherAuto = v === "auto";
       if (v !== "auto") state.weather = v;
       weatherTick = performance.now();
@@ -3483,6 +3572,9 @@ try {
       furniture: currentFurniture().length,
       layout: structuredClone(currentFurniture()),
       minutes: clock,
+      weather: state.weather,
+      weatherAuto: state.weatherAuto,
+      roomHost,
       petActive: state.petActive,
       pets: state.pets.map((v) => v.type),
       unlocks: [...state.unlocks],

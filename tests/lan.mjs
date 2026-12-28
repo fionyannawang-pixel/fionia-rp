@@ -30,7 +30,10 @@ try {
       isMobile: touch,
       hasTouch: touch,
     });
-    p.on("pageerror", (e) => errors.push(e.message));
+    p.on("pageerror", (e) => {
+      console.log(e.message);
+      errors.push(e.message);
+    });
     p.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text().slice(0, 100));
     });
@@ -63,6 +66,25 @@ try {
   await a.waitForFunction(() => FioniaDebug.getState().roomCode.length === 10);
   const room = await a.evaluate(() => FioniaDebug.getState().roomCode);
   await close(a);
+  const weather = async (p) => {
+    await p.locator('[data-panel="phone"]').click();
+    await click(p, "weather");
+  };
+  const get = (p) => p.evaluate(() => FioniaDebug.getState());
+  const aligned = async () => {
+    const [a1, b1] = await Promise.all([get(a), get(b)]);
+    assert.equal(a1.weather, b1.weather);
+    assert.equal(a1.weatherAuto, b1.weatherAuto);
+    assert(
+      Math.abs(a1.minutes - b1.minutes) < 1.2,
+      JSON.stringify([a1.minutes, b1.minutes]),
+    );
+  };
+  await weather(a);
+  await click(a, "weather:rain");
+  await a.waitForFunction(() => FioniaDebug.getState().weather === "rain");
+  await click(a, "hour:18.25");
+  await a.waitForFunction(() => FioniaDebug.getState().minutes >= 1095);
   await open(b);
   await b.fill("#joinCode", room);
   await click(b, "join");
@@ -73,6 +95,11 @@ try {
         FioniaDebug.getRenderInfo().actors === 2,
     );
   await close(b);
+  await aligned();
+  await weather(b);
+  assert.equal(await b.locator('[data-act^="hour:"]').count(), 0);
+  await close(b);
+  console.log("PASS sunset and rain for a late joiner");
   const received = a.waitForResponse(async (res) => {
     if (!res.url().endsWith("/api/sync")) return false;
     const b = await res.json();
@@ -91,12 +118,32 @@ try {
     await p.screenshot({
       path: (process.env.SCREENSHOTS || ".") + "/RP-" + name + ".png",
     });
+  await weather(a);
+  await click(a, "weather:snow");
+  await b.waitForFunction(() => FioniaDebug.getState().weather === "snow");
+  await click(a, "hour:22");
+  for (const p of [a, b])
+    await p.waitForFunction(() => FioniaDebug.getState().panel === "bedtime");
+  await aligned();
+  await click(a, "headHome");
+  for (const p of [a, b])
+    await p.waitForFunction(
+      () =>
+        FioniaDebug.getState().minutes >= 420 &&
+        FioniaDebug.getState().minutes < 440,
+      null,
+      { timeout: 13000 },
+    );
+  await aligned();
+  console.log("PASS host sleep and shared 07:00");
   await open(a);
   await a.locator('[data-act^="permit:"]').first().click();
   await b.waitForFunction(() => FioniaDebug.getState().canEdit);
   await open(b);
   await click(b, "leave");
   await a.waitForFunction(() => !FioniaDebug.getState().remote);
+  assert.equal((await get(b)).weather, "sunny");
+  assert((await get(b)).minutes >= 540);
   assert.deepEqual(errors, []);
   console.log("PASS guest permissions and leave");
 } finally {

@@ -50,4 +50,42 @@ test("Private forwarded HTTPS and two separate players", async (t) => {
   await sync(guest, 3);
   assert.equal((await sync(host, 8)).players[0].x, 3);
   assert.equal((await sync(guest, 4)).players[0].x, 8);
+
+  const change = (user, kind, value) =>
+    call("world", { token: user.token, code: host.code, kind, value });
+  assert.equal((await change(guest, "hour", 1320)).status, 403);
+  assert.equal((await change(host, "weather", "not-a-sky")).status, 400);
+  assert.equal((await change(host, "hour", Infinity)).status, 400);
+  await change(host, "weather", "snow");
+  await change(host, "hour", 120);
+  const late = await (
+    await call("join", {
+      code: host.code,
+      world: { minutes: 600, weather: "rain" },
+    })
+  ).json();
+  assert.equal(late.world.weather, "snow");
+  assert(late.world.minutes >= 120 && late.world.minutes < 122);
+  const independent = await (await call("create")).json();
+  assert.equal(independent.world.weather, "sunny");
+  await call("leave", { code: host.code, token: host.token });
+  const next = await sync(guest, 4);
+  assert(
+    next.host && next.world.weather === "snow" && next.world.minutes < 122,
+  );
+  assert.equal((await change(guest, "weather", "auto")).status, 200);
+  assert.equal((await sync(guest, 4)).world.auto, true);
+});
+
+import { newWorld, projectWorld, setWorld } from "../src/world.js";
+test("Clock wraps at midnight and weather changes at shared 90-second boundaries", () => {
+  const w = newWorld({ minutes: 1439, weather: "rain" }, 0);
+  assert.equal(projectWorld(w, 1000).minutes.toFixed(1), "0.8");
+  assert.equal(projectWorld(w, 89999).weather, "rain");
+  assert.equal(projectWorld(w, 90000).weather, "snow");
+  assert.equal(projectWorld(w, 180000).weather, "sunny");
+  const held = setWorld(w, "weather", "cloudy", 2000);
+  assert.equal(projectWorld(held, 320000).weather, "cloudy");
+  const again = setWorld(held, "weather", "auto", 330000);
+  assert.equal(projectWorld(again, 420000).weather, "rain");
 });
