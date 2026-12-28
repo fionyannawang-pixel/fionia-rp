@@ -7,7 +7,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { once } from "node:events";
 
-const localPort = 18781;
+const localPort = Number(process.env.FIONIA_TEST_PORT || 18781);
 const local = "127.0.0.1:" + localPort;
 const device = execFileSync("/sbin/route", ["-n", "get", "default"], {
   encoding: "utf8",

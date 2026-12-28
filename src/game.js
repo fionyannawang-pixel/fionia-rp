@@ -1,3 +1,4 @@
+import { setupPassport } from "./passport.js";
 import { setupCommunity } from "./community.js";
 import { afterShift } from "./services.js";
 import { projectWorld } from "./world.js";
@@ -109,6 +110,8 @@ try {
     activePanel = null,
     buildUndo = [],
     buildRedo = [],
+    town = null,
+    resetting = false,
     roomCode = "",
     remote = [],
     networkTimer = 0,
@@ -305,6 +308,7 @@ try {
       return base;
     };
   function save() {
+    if (resetting) return;
     try {
       if (roomCode) {
         localStorage.setItem("fionia-room-follow", String(state.petActive));
@@ -345,7 +349,7 @@ try {
     $("stars").textContent = state.stars.toLocaleString();
     $("place").textContent =
       zone === "town"
-        ? T("Fioni Town", "Fioni 小镇")
+        ? town?.name || T("Fioni Town", "Fioni 小镇")
         : name(placeBy(zone)) + (zone === "home" ? " · " + flat : "");
     $("clock").textContent =
       String(Math.floor(clock / 60) % 24).padStart(2, "0") +
@@ -361,7 +365,9 @@ try {
       ? T("Make this town your own", "创造自己的小镇")
       : state.visited.includes("home")
         ? T("Try your first café shift", "试试第一份咖啡店工作")
-        : T("Welcome to Fioni Town!", "欢迎来到Fioni 小镇！");
+        : town
+          ? T("Welcome to ", "欢迎来到 ") + town.name
+          : T("Welcome to Fioni Town!", "欢迎来到 Fioni 小镇！");
     $("questText").textContent = state.worked
       ? T(
           "Decorate, explore, or earn more Stars.",
@@ -397,7 +403,7 @@ try {
   function shadow(x, z, w, d) {
     batch.add("cyl", [x, 0.013, z], [w, 0.012, d], "#91ae91");
   }
-  function town() {
+  function buildTown() {
     for (const p of places) {
       const { id, x, z, w, d, h } = p,
         f = z + d / 2;
@@ -749,7 +755,7 @@ try {
     colliders = [];
     interactables = [];
     labels = [];
-    zone === "town" ? town() : interior(zone);
+    zone === "town" ? buildTown() : interior(zone);
 
     batch.zone = zone;
     renderer.setStatic(batch);
@@ -1168,6 +1174,14 @@ try {
     const shift = work.field();
     const count = labels.length;
     if (shift) labels.push(...shift.labels);
+    for (const p of remote)
+      if (p.zone === zone && p.card)
+        labels.push({
+          x: p.x,
+          y: (p.y || 0) + 2.34,
+          z: p.z,
+          text: () => passport.label(p.card),
+        });
     projectLabels(eye, target, hide);
     labels.length = count;
     nearest = null;
@@ -1252,6 +1266,8 @@ try {
     resetStick();
   }
   function open(id) {
+    if (["phone", "passport", "arrival"].includes(id))
+      $("toast").classList.remove("show");
     if (["build", "avatar", "studio", "salon"].includes(id)) stand();
     if (id === "phone") phoneMode = true;
     const shell = $("overlay");
@@ -1275,7 +1291,7 @@ try {
       deskPanel();
       return;
     }
-    if (community.render(id) || openExtra(id)) return;
+    if (passport.render(id) || community.render(id) || openExtra(id)) return;
     activePanel = id;
     keys.clear();
     resetStick();
@@ -1290,11 +1306,20 @@ try {
       title = T("Wallet", "钱包");
       html = `<p class="pill">★ ${state.stars.toLocaleString()} Stars</p><h3>${T("Transactions", "交易记录")}</h3>${state.history.map((t) => `<div class="line"><span>${esc(t.text)}</span><b>${t.amount > 0 ? "+" : ""}${t.amount} ★</b></div>`).join("")}`;
     } else if (id === "map") {
-      title = T("Fioni Town map", "Fioni 小镇地图");
+      title = town
+        ? town.name + T(" · Map", " · 地图")
+        : T("Fioni Town map", "Fioni 小镇地图");
       html = `<canvas class="maplarge" id="bigmap" width="480" height="330"></canvas><p>${T("Tap a building to travel. At its door, tap the prompt or press E.", "点击地图上的建筑前往门口，点击提示或按 E 进入。绿点是你的位置。")}</p>${places.map((p) => `<div class="line"><span>${name(p)}</span>${btn(p.id === "home" ? T("Free home · Go", "免费公寓 · 前往") : T("Go to door", "前往门口"), "travel:" + p.id)}</div>`).join("")}`;
     } else if (id === "phone") {
       title = "FIONIA";
       const apps = [
+        [
+          "Town ID",
+          "小镇 ID",
+          "passport",
+          "#52887c",
+          "M2 5h20v14H2zM7 12a2 2 0 1 1 0-4 2 2 0 1 1 0 4M4 16q3-6 6 0M14 9h5M14 13h4",
+        ],
         [
           "Bag",
           "背包",
@@ -1465,9 +1490,23 @@ try {
       html = `<p>${T("Save a screenshot of your current 3D scene.", "保存当前 3D 场景截图。")}</p>${btn(T("Capture scene", "拍摄场景"), "capture", "primary")} ${btn(T("Hide HUD · H", "无界面摄影 · H"), "photoMode")}`;
     } else if (id === "settings") {
       title = T("Settings", "设置");
-      html = `<label>${T("Language", "语言")}</label><select id="lang"><option value="en" ${state.lang === "en" ? "selected" : ""}>English</option><option value="zh" ${state.lang === "zh" ? "selected" : ""}>简体中文</option></select><p>${T("Solo progress stays in this browser. Rooms use a separate server save.", "单人进度保存在本浏览器，私人房间使用独立的服务器存档。")}</p><div class="row">${btn(phoneMode ? T("Back to apps", "返回手机桌面") : T("Return to game", "返回游戏"), "done", "primary")}${btn(T("Reset local progress", "重置本地进度"), "reset")}</div>`;
+      html = `<label>${T("Language", "语言")}</label><select id="lang"><option value="en" ${state.lang === "en" ? "selected" : ""}>English</option><option value="zh" ${state.lang === "zh" ? "selected" : ""}>简体中文</option></select><p>${T("Solo progress stays in this browser. Rooms use a separate server save.", "单人进度保存在本浏览器，私人房间使用独立的服务器存档。")}</p><div class="row">${btn(phoneMode ? T("Back to apps", "返回手机桌面") : T("Return to game", "返回游戏"), "done", "primary")}${btn(T("Reset solo game only", "仅重置单人进度"), "reset")}</div>`;
+      if (location.protocol !== "file:")
+        html +=
+          '<div class="idReset">' +
+          btn(
+            T(
+              "Reset all records & choose a new town",
+              "重置全部记录并重新选镇",
+            ),
+            "eraseSave",
+            "idDanger",
+          ) +
+          "</div>";
     } else if (id === "friends") {
-      title = T("Private rooms · experimental", "私人房间 · 实验版");
+      title = town
+        ? town.name
+        : T("Private rooms · experimental", "私人房间 · 实验版");
       html =
         location.protocol === "file:"
           ? notice(
@@ -1476,7 +1515,7 @@ try {
                 "联机需要运行附带的 Node 服务器。请查看 README。离线游戏正常可玩。",
               ),
             )
-          : `<p>${T("Invite only people you know. Room codes grant access. Only preset phrases; no personal information is requested.", "仅邀请认识的好友。邀请码可进入房间。仅提供预设短语，不要求个人资料。")}</p>${roomCode ? `<p class="pill">${esc(roomCode)}</p><p>${T("Connected players", "已连接玩家")}: ${remote.length + 1}</p>${btn(T("Leave room", "退出房间"), "leave")}` : `${btn(T("Create private room", "创建私人房间"), "create", "primary")}<label>${T("Invitation code", "邀请码")}</label><input id="joinCode" maxlength="12" autocomplete="off"><div class="row">${btn(T("Join room", "加入房间"), "join")}</div>`}${networkError ? notice(esc(networkError)) : ""}${roomCode ? roomControls() : ""}${notice(T("Room progress uses a separate server save linked to this browser. Leave to resume solo play. Reports are local and unmonitored.", "私人房间使用独立的服务端存档，凭证保存在本浏览器。离开后恢复单人进度。举报仅在本机记录，无人工审核。"))}`;
+          : `<p>${town ? T("Your status · ", "你的身份 · ") + passport.role(town.self) : T("Invite only people you know. Room codes grant access. Only preset phrases; no personal information is requested.", "仅邀请认识的好友。邀请码可进入房间。仅提供预设短语，不要求个人资料。")}</p>${roomCode ? `<p class="pill">${town ? esc(town.name) : esc(roomCode)}</p><p>${T("Connected players", "已连接玩家")}: ${remote.length + 1}</p>${btn(T("Leave room", "退出房间"), "leave")}` : `${btn(T("Create private room", "创建私人房间"), "create", "primary")}<label>${T("Invitation code", "邀请码")}</label><input id="joinCode" maxlength="12" autocomplete="off"><div class="row">${btn(T("Join room", "加入房间"), "join")}</div>`}${networkError ? notice(esc(networkError)) : ""}${roomCode ? roomControls() : ""}${notice(T("Room progress uses a separate server save linked to this browser. Leave to resume solo play. Reports are local and unmonitored.", "私人房间使用独立的服务端存档，凭证保存在本浏览器。离开后恢复单人进度。举报仅在本机记录，无人工审核。"))}`;
     } else {
       close();
       return;
@@ -1878,14 +1917,20 @@ try {
       );
       return;
     }
-    const lease = state.unit,
+    const tourist = town?.self.role === "visitor";
+    const lease = tourist ? null : state.unit,
       here = directory?.here || [],
       taken = directory?.taken || (lease ? [lease] : []);
     let html =
       '<div class="lifeSheet"><section class="lifeCard"><small>FION　/　RESIDENCES</small><b>' +
-      (lease
-        ? T("My apartment", "我的房间") + " · " + lease
-        : T("Choose your free home", "选择一间空房 · 永久免费")) +
+      (tourist
+        ? T(
+            "Visiting · Return home for your apartment",
+            "旅游者 · 请回常住镇进入自己的公寓",
+          )
+        : lease
+          ? T("My apartment", "我的房间") + " · " + lease
+          : T("Choose your free home", "选择一间空房 · 永久免费")) +
       "</b>" +
       (lease
         ? btn(
@@ -1897,9 +1942,13 @@ try {
           )
         : "") +
       "</section>";
-    if (!lease) {
+    if (!lease && !tourist) {
       html += '<div class="unitGrid">';
-      for (let n = 101; n <= Math.max(112, Math.max(100, ...taken) + 1); n++)
+      for (const n of directory?.available ||
+        Array.from(
+          { length: Math.max(112, Math.max(100, ...taken) + 1) - 100 },
+          (_, i) => 101 + i,
+        ))
         html += taken.includes(n)
           ? "<span>" + n + "　" + T("Taken", "已入住") + "</span>"
           : btn(n + "　" + T("Free", "入住"), "flat:claim:" + n);
@@ -2049,6 +2098,7 @@ try {
       bedtimeRequest = false;
     }
     roomWorld = soloTime = null;
+    town = null;
     roomCode = token = selfId = "";
     remote = [];
     flat = directory = null;
@@ -2072,8 +2122,12 @@ try {
     else rebuild();
     save();
   }
-  async function roomAction(a) {
-    if (busy) return;
+  async function roomAction(a, payload) {
+    const travel = a === "travelTown";
+    if (busy) {
+      if (travel) throw Error(T("Please wait", "请稍后再试"));
+      return;
+    }
     busy = true;
     try {
       networkError = "";
@@ -2084,11 +2138,17 @@ try {
         if (roomCode) await api("leave");
         logout();
       } else {
+        if (travel) {
+          leaving = true;
+          await closetWrite;
+          while (networkBusy) await new Promise((r) => setTimeout(r, 20));
+        }
         const code =
             a === "join" ? $("joinCode").value.trim().toUpperCase() : "",
           secret = localStorage.getItem("fionia-resident") || undefined;
         const sent = performance.now();
         const j = await api(a, {
+          ...payload,
           code,
           secret,
           world:
@@ -2100,6 +2160,9 @@ try {
                 }
               : undefined,
         });
+        if (travel && roomCode) logout();
+        leaving = false;
+        town = j.town || null;
         localStorage.setItem("fionia-resident", j.secret);
         soloTime = { minutes: clock, elapsed: performance.now() - weatherTick };
         solo = state;
@@ -2123,9 +2186,13 @@ try {
         await sync(false, true);
         save();
       }
-      open("friends");
+      if (travel && town) {
+        close();
+        toast(town.name + " · " + passport.role(town.self));
+      } else open("friends");
     } catch (e) {
       networkError = e.message;
+      if (travel) throw e;
       open("friends");
     } finally {
       leaving = false;
@@ -2172,6 +2239,7 @@ try {
           .map((v) => v.id + v.editor)
           .join();
       const before = visits();
+      if (town && j.self) town.self = j.self;
       remote = j.players.filter((p) => !blockedIds.has(p.id));
       if (before !== visits() && flat === state.unit && zone === "home") {
         if (activePanel === "friends" || activePanel === "build")
@@ -2275,7 +2343,7 @@ try {
  ${invitation ? `<section class="notice">${T("Keep decorating access next time you join this host?", "接受后，下次用邀请码加入这位房主的房间时仍有装修权限。")}<div class="row">${btn(T("Accept", "同意合住"), "reside", "primary")}${btn(T("Decline", "婉拒"), "decline")}</div></section>` : ""}
  ${remembered ? btn(T("End roommate access", "解除长期合住"), "endstay") : ""}
  ${roomHost && housemates.length ? `<h3>${T("Remembered roommates", "长期室友")}</h3>${housemates.map((v) => `<div class="line">${T("Joined as ", "签约时编号 ")}${esc(v.label)}${btn(T("Revoke", "解除合住"), "forget:" + v.id)}</div>`).join("")}` : ""}
- ${remote.map((p) => `<div class="line"><span>${T("Player", "居民")} ${p.id.slice(-4)}　${esc(p.phrase || "")}</span><div class="row">${p.visiting ? btn(p.editor ? T("Revoke", "撤回授权") : T("Allow decorating", "允许协建"), "permit:" + p.id) : ""}${roomHost && !p.ongoing ? btn(p.offered ? T("Cancel invite", "撤回邀请") : T("Invite to stay", "邀请长期合住"), "offer:" + p.id) : ""}${btn(T("Block", "屏蔽"), "block:" + p.id)}${btn(T("Report", "举报"), "report:" + p.id)}${roomHost ? btn(T("Remove", "移除"), "kick:" + p.id) : ""}</div></div>`).join("")}`;
+ ${remote.map((p) => `<div class="line"><span>${p.card ? btn(esc(passport.label(p.card)), "id:view:" + p.id, "idText") : T("Player", "玩家") + " " + p.id.slice(-4)}　${esc(p.phrase || "")}</span><div class="row">${p.visiting ? btn(p.editor ? T("Revoke", "撤回授权") : T("Allow decorating", "允许协建"), "permit:" + p.id) : ""}${roomHost && !p.ongoing ? btn(p.offered ? T("Cancel invite", "撤回邀请") : T("Invite to stay", "邀请长期合住"), "offer:" + p.id) : ""}${btn(T("Block", "屏蔽"), "block:" + p.id)}${btn(T("Report", "举报"), "report:" + p.id)}${roomHost ? btn(T("Remove", "移除"), "kick:" + p.id) : ""}</div></div>`).join("")}`;
   }
   function socialPanel(id) {
     let html = "",
@@ -2336,7 +2404,7 @@ try {
           feed
             .map(
               (f) =>
-                `<div class="line">${swatch(f.look)}<span>${f.author === selfId ? T("Me", "我") : f.author.slice(-4)} · ${topics[f.topic]} · ${f.zone === "town" ? T("Fioni Town", "Fioni 小镇") : name(placeBy(f.zone))}</span>${btn((f.liked ? "♥ " : "♡ ") + f.count, "heart:" + f.id)}${f.author === selfId ? btn(T("Delete", "删除"), "erase:" + f.id) : ""}</div>`,
+                `<div class="line">${swatch(f.look)}<span>${f.author === selfId ? T("Me", "我") : f.author.slice(-4)} · ${topics[f.topic]} · ${f.zone === "town" ? esc(town?.name || T("Fioni Town", "Fioni 小镇")) : name(placeBy(f.zone))}</span>${btn((f.liked ? "♥ " : "♡ ") + f.count, "heart:" + f.id)}${f.author === selfId ? btn(T("Delete", "删除"), "erase:" + f.id) : ""}</div>`,
             )
             .join("");
       html += `<h3>${T("Device album", "本机相册")}</h3>${btn(T("Save scene", "保存场景"), "albumCapture", "primary")}${state.posts.map((p, i) => `<div class="albumCard"><img src="${esc(p.img)}" alt="Fionia"><div class="row">${btn(p.like ? "♥" : "♡", "like:" + i)}${btn(T("Delete", "删除"), "postDelete:" + i)}</div></div>`).join("")}`;
@@ -2572,7 +2640,8 @@ try {
       chooseFlat(a);
       return;
     }
-    if (community.act(a) || work.act(a) || extraAction(a)) return;
+    if (passport.act(a) || community.act(a) || work.act(a) || extraAction(a))
+      return;
     if (a === "done") {
       back();
       return;
@@ -2585,7 +2654,14 @@ try {
       return;
     }
     if (a === "reset") {
-      if (confirm(T("Reset all local progress?", "确定重置所有本地进度？"))) {
+      if (
+        confirm(
+          T(
+            "Reset the solo game? Your online home stays unchanged.",
+            "确定仅重置单人进度？这会保留你的联机常住镇。",
+          ),
+        )
+      ) {
         work.clear();
         state = fresh();
         community.reset();
@@ -3441,7 +3517,11 @@ try {
         return money(-n, label);
       };
     if (k === "headHome") {
-      headHome();
+      if (town?.self.role === "visitor")
+        roomAction("travelTown", { op: "home" })
+          .then(headHome)
+          .catch((e) => toast(e.message));
+      else headHome();
       return true;
     }
     if (k === "tryCut" && Object.hasOwn(catalog, v)) {
@@ -3852,8 +3932,34 @@ try {
       save();
     },
   });
+  const passport = setupPassport({
+    T,
+    esc,
+    btn,
+    panelExtra,
+    open,
+    close,
+    api,
+    toast,
+    save,
+    get: () => ({ activePanel, roomCode, remote, town, state }),
+    connect: (payload) => roomAction("travelTown", payload),
+    resetLocal() {
+      resetting = true;
+      for (const k of [
+        "fionia-v1",
+        "fionia-v12",
+        "fionia-room-follow",
+        "fionia-room-album",
+      ])
+        localStorage.removeItem(k);
+      for (let i = 0; i < 8; i++) localStorage.removeItem("fionia-pet-" + i);
+      location.reload();
+    },
+  });
   rebuild();
   hud();
+  if (location.protocol !== "file:") open("arrival");
   $("save").textContent = T("● Saved locally", "● 已保存到本机");
   requestAnimationFrame(frame);
   // Read-only diagnostics for automated smoke tests; no state mutation.
@@ -3873,6 +3979,8 @@ try {
       player: { ...player },
       stars: state.stars,
       avatar: { ...state.avatar },
+      town: structuredClone(town),
+      cards: remote.map((p) => p.card),
       remote: remote.length,
       roomCode,
       interact: nearest?.label(),

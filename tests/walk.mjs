@@ -58,6 +58,8 @@ const go = async (k) => {
 try {
   await p.goto(process.env.ROOT || "http://127.0.0.1:18781/");
   await wait(() => window.FioniaDebug?.getRenderInfo().actors);
+  if (await p.evaluate(() => FioniaDebug.getState().panel === "arrival"))
+    await p.locator('[data-act="id:solo"]').click();
   await go("home");
   await shot("reception");
   await prompt();

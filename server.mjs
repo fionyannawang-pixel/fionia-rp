@@ -236,7 +236,16 @@ function freshAccount() {
 }
 function profile(p) {
   initLife(p);
-  let { blocked, residents, ...publicToOwner } = p;
+  let {
+    blocked,
+    residents,
+    citizen,
+    charter,
+    identity,
+    invites,
+    passNo,
+    ...publicToOwner
+  } = p;
   return publicToOwner;
 }
 function change(p, n, label) {
@@ -252,10 +261,42 @@ function forget(owner, key) {
 }
 import { apartments } from "./apartments.mjs";
 const { leaveFlat, housing } = apartments(db, fail, commit);
+import { towns } from "./towns.mjs";
+const registry = towns({
+  db,
+  rooms,
+  randomCode,
+  token,
+  accountKey,
+  freshAccount,
+  fail,
+  commit,
+  remove,
+  limit,
+});
+function isHost(r, t) {
+  return (
+    t === r.host &&
+    (!r.town || db.profiles[r.members.get(t).key].charter?.id === r.town)
+  );
+}
+function chooseHost(r) {
+  const next =
+    (r.town &&
+      [...r.members].find(
+        ([, v]) => db.profiles[v.key].charter?.id === r.town,
+      )?.[0]) ||
+    (r.members.has(r.host) && r.host) ||
+    r.members.keys().next().value;
+  if (next !== r.host) {
+    r.host = next;
+    for (const v of r.members.values()) v.offered = false;
+  }
+}
 function member(r, secret) {
   const key = accountKey(secret);
   if (!db.profiles[key]) fail(403, "无效的存档凭证");
-  if ([...r.members.values()].some((v) => v.key === key))
+  if (!r.town && [...r.members.values()].some((v) => v.key === key))
     fail(409, "此存档已在房间中");
   for (const room of rooms.values())
     for (const [t, v] of room.members) if (v.key === key) remove(room, t);
@@ -272,7 +313,7 @@ function member(r, secret) {
       lastJob: 0,
     };
   r.members.set(t, m);
-  if (!r.host) r.host = t;
+  chooseHost(r);
   return t;
 }
 function remove(r, t) {
@@ -282,12 +323,7 @@ function remove(r, t) {
   r.members.delete(t);
   r.items = r.items.filter((i) => i.seller !== m.id);
   r.feed = r.feed.filter((i) => i.author !== m.id);
-  if (r.host === t) {
-    r.host = r.members.keys().next().value;
-    for (const v of r.members.values()) {
-      v.offered = false;
-    }
-  }
+  chooseHost(r);
 }
 function prune() {
   for (const [code, r] of rooms) {
@@ -313,20 +349,40 @@ setInterval(() => {
 }, 60000).unref();
 function handle(action, b) {
   prune();
-  if (["create", "join"].includes(action)) {
+  const result = registry.handle(action, b);
+  if (result) {
+    if (action === "resetAll")
+      for (const r of rooms.values()) if (r.town) chooseHost(r);
+    return result;
+  }
+  if (["create", "join", "travelTown"].includes(action)) {
     limit("entrance", 40, 60000);
-    let code = String(b.code || "").toUpperCase(),
+    const trip = action === "travelTown" ? registry.travel(b) : null;
+    let code = trip
+        ? [...rooms].find(([, r]) => r.town === trip.town.id)?.[0]
+        : String(b.code || "").toUpperCase(),
       r = rooms.get(code);
-    if (action === "join" && !r) fail(404, "邀请码无效或房间已关闭");
-    if (action === "join" && r.members.size >= 8) fail(409, "房间已满");
-    if (action === "create") {
+    if (action === "join" && (!r || r.town))
+      fail(404, "邀请码无效或房间已关闭");
+    if (
+      (action === "join" ||
+        (trip &&
+          r &&
+          ![...r.members.values()].some(
+            (v) => db.profiles[v.key] === trip.p,
+          ))) &&
+      r.members.size >= 8
+    )
+      fail(409, "房间已满");
+    if (action === "create" || (trip && !r)) {
       if (rooms.size >= 100) fail(503, "房间数量已达上限");
       do {
         code = randomCode();
       } while (rooms.has(code));
       r = {
         members: new Map(),
-        world: newWorld(b.world),
+        town: trip?.town.id,
+        world: newWorld(trip ? undefined : b.world),
         host: null,
         items: [],
         feed: [],
@@ -341,6 +397,7 @@ function handle(action, b) {
       db.profiles[key] = freshAccount();
       commit();
     }
+    trip?.accept();
     const t = member(r, secret);
     const save = db.profiles[key];
     if (!save.furnished || !save.unlocks || !save.chairFacingVersion) {
@@ -354,7 +411,10 @@ function handle(action, b) {
       world: projectWorld(r.world),
       token: t,
       secret,
-      host: t === r.host,
+      host: isHost(r, t),
+      town: trip
+        ? { ...trip.town, self: registry.card(save, r.town) }
+        : undefined,
       profile: profile(db.profiles[key]),
       id: r.members.get(t).id,
     };
@@ -364,7 +424,7 @@ function handle(action, b) {
   const m = r.members.get(b.token);
   if (!m) fail(403, "已离开房间");
   const p = db.profiles[m.key],
-    host = b.token === r.host,
+    host = isHost(r, b.token),
     owner = db.profiles[r.members.get(r.host).key];
   const find = (id) =>
     [...r.members].find(([t, v]) => t !== b.token && v.id === id);
@@ -456,6 +516,7 @@ function handle(action, b) {
       backup: mirror?.state() || "local",
       host,
       ...house.view(),
+      self: registry.card(p, r.town),
       services: serviceTick(r, m, Date.now()),
       bedRejected:
         next.zone === "ward" && b.player?.seat === "bed" && !next.seat,
@@ -469,6 +530,7 @@ function handle(action, b) {
         .filter((v) => v !== m && v.player && visible(v))
         .map((v) => ({
           ...v.player,
+          card: registry.card(db.profiles[v.key], r.town),
           id: v.id,
           editor: m.flat === m && v.flat === m && !!house.canHelp(m, v),
           visiting: m.flat === m && v.flat === m,

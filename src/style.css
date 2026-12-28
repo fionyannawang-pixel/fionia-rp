@@ -1624,3 +1624,230 @@ body.photograph #workSlip {
 .photograph #visitSlip {
   display: none;
 }
+
+/* Municipal register / FIONIA */
+.passport {
+  font-size: 14px;
+  color: #334f48;
+}
+.passport button,
+.idReset button {
+  font-weight: 650;
+  min-height: 42px;
+  border: 1px solid #2748391a;
+}
+.passport p {
+  margin: 13px 0;
+}
+.passport .idRow,
+.idTown,
+.idFoot,
+.idHeading,
+.idTop,
+.idCols {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.passport .idRow {
+  margin-top: 14px;
+}
+.passport .idRow button,
+.idCols > div {
+  flex: 1 1 110px;
+}
+.passport .idRow button.primary {
+  background: #397664;
+  color: white;
+}
+.passport .idRow button.primary:hover {
+  background: #305f52;
+}
+.idTop,
+.idHeading,
+.idFoot {
+  justify-content: space-between;
+}
+.idHeading,
+.idFoot,
+.idReset {
+  border-top: 1px solid #dbe0d2;
+  margin-top: 16px;
+  padding-top: 10px;
+}
+.idHeading b {
+  font-size: 16px;
+}
+.passport .idText,
+.idText,
+.idHeading button,
+.idFoot button {
+  background: transparent;
+  border: 0;
+  padding: 8px 4px;
+  color: #29735f;
+  font-weight: 650;
+}
+.passport .idText:hover,
+.idFoot button:hover,
+.idHeading button:hover {
+  text-decoration: underline;
+}
+.passport .idTown {
+  padding: 12px 0 0;
+}
+.idTown strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.passport .idEmpty,
+.passport .idNotice {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: #f3eedf;
+}
+.passport .idNotice {
+  color: #844931;
+  background: #f7e8d7;
+}
+.townCard,
+.arrivalArt,
+.idMail {
+  overflow: hidden;
+  border-radius: 18px;
+  background: #e3efe4;
+  box-shadow: inset 0 0 0 1px #16433014;
+}
+.idMail,
+.arrivalArt,
+.idCover {
+  position: relative;
+  padding: 18px;
+  background: linear-gradient(115deg, #e0efdc, #d8edeb);
+}
+.idCover {
+  padding: 18px 16px 20px;
+  min-height: 112px;
+}
+.idMail strong,
+.arrivalArt strong,
+.idCover strong {
+  font-size: 23px;
+  display: block;
+  position: relative;
+  letter-spacing: 0.035em;
+  overflow-wrap: anywhere;
+  z-index: 1;
+}
+.idMail strong {
+  font:
+    700 24px/1.8 ui-monospace,
+    monospace;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+.idScene {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: min(55%, 215px);
+  pointer-events: none;
+}
+.idCover strong,
+.idCover span,
+.arrivalArt strong {
+  max-width: 56%;
+  position: relative;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.idCover span {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.arrivalArt strong {
+  margin: 14px 0;
+  font-size: clamp(19px, 4vw, 26px);
+  letter-spacing: 0;
+}
+.idTop {
+  background: #346456;
+  color: #fffae8;
+  padding: 11px 14px;
+}
+.passport small {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.idTop em {
+  font-size: 11px;
+  background: #f1e0ab;
+  color: #52452b;
+  font-weight: 700;
+  border-radius: 20px;
+  padding: 4px 8px;
+  font-style: normal;
+}
+.townCard dl {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+  padding: 15px;
+  background: #f3f3df;
+  border-top: 1px dashed #bacbb2;
+}
+.townCard dt {
+  font-size: 11px;
+  color: #4f6a60;
+}
+.townCard dd {
+  margin: 4px 0 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.passport .idHere {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.idProgress {
+  height: 6px;
+  margin: 15px 0;
+  background: #e4e8da;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.idProgress i {
+  display: block;
+  height: 100%;
+  background: #548774;
+}
+.idDanger,
+#idAlert {
+  color: #a04037;
+}
+.idDanger {
+  background: #fae9e1;
+}
+#idAlert:not(:empty) {
+  padding: 12px 0 2px;
+}
+@media (max-width: 460px) {
+  .townCard dl {
+    font-size: 12px;
+    padding: 12px;
+  }
+  .idTop {
+    padding: 10px;
+  }
+  .idTop small {
+    font-size: 10px;
+  }
+  .arrivalArt {
+    padding: 14px;
+  }
+  .idCover strong {
+    font-size: 20px;
+  }
+}

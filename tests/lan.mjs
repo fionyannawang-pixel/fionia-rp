@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright-core"
 );
-const root = "http://127.0.0.1:18781/";
+const root = process.env.ROOT || "http://127.0.0.1:18781/";
 const html = await (await fetch(root + "pair")).text();
 const invite = html.match(/<code>([^<]*)<\/code>/)[1];
 assert(html.includes("<svg"));
@@ -43,6 +43,8 @@ try {
     });
     await p.goto(url);
     await p.waitForFunction(() => window.FioniaDebug?.getRenderInfo()?.actors);
+    if (await p.evaluate(() => FioniaDebug.getState().panel === "arrival"))
+      await p.locator('[data-act="id:solo"]').click();
     return p;
   };
   const click = (p, k) =>

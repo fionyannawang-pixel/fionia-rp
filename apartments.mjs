@@ -1,10 +1,5 @@
 // One permanent lease per save. Visits and short-term grants never leave this RP session.
 export function apartments(db, fail, commit) {
-  const units = new Set(
-    Object.values(db.profiles)
-      .map((p) => p.unit)
-      .filter(Boolean),
-  );
   function leaveFlat(r, m) {
     if (!m?.flat) return;
     const owner = m.flat;
@@ -28,6 +23,11 @@ export function apartments(db, fail, commit) {
   function housing(r, m) {
     const p = db.profiles[m.key],
       people = [...r.members.values()];
+    const tourist = r.town && p.citizen?.town !== r.town;
+    const units = (scope) =>
+      Object.values(db.profiles)
+        .filter((q) => q.unit && (!scope || scope === q.citizen?.town))
+        .map((q) => q.unit);
     const home = (v) =>
       v &&
       v.flat === v &&
@@ -42,13 +42,27 @@ export function apartments(db, fail, commit) {
       if (m.flat && !home(m.flat)) leaveFlat(r, m);
       return m.flat;
     }
+    function available() {
+      const all = new Set(units()),
+        here = new Set(units(r.town)),
+        result = [];
+      for (let n = 101; n <= 112 || result.length < 12; n++)
+        if (!all.has(n) || here.has(n)) result.push(n);
+      if (!result.some((n) => !all.has(n))) {
+        let n = 113;
+        while (all.has(n)) n++;
+        result.push(n);
+      }
+      return [...new Set([...result, ...here])].sort((a, b) => a - b);
+    }
     function view() {
       const v = verify(),
         unit = v && db.profiles[v.key];
       const directory =
         m.player?.zone === "lobby"
           ? {
-              taken: [...units],
+              taken: units(r.town),
+              available: r.town && !tourist ? available() : undefined,
               here: people
                 .filter(home)
                 .map((u) => ({ unit: db.profiles[u.key].unit, id: u.id })),
@@ -68,19 +82,22 @@ export function apartments(db, fail, commit) {
         Math.hypot(m.player.x, m.player.z - 0.1) > 2.15
       )
         fail(409, "请先到公寓前台");
+      if (tourist && b.op !== "visit")
+        fail(403, "旅游者可以串门，请回常住小镇办理入住");
       const unit = b.unit;
       let v = m;
       if (b.op === "claim") {
+        const all = new Set(units());
         if (
           p.unit ||
           !Number.isSafeInteger(unit) ||
           unit < 101 ||
-          unit > 112 + units.size ||
-          units.has(unit)
+          unit > 112 + all.size ||
+          all.has(unit)
         )
           fail(409, "房间已有人入住，或你已有住处");
         p.unit = unit;
-        units.add(unit);
+
         p.revision++;
         commit();
       } else if (b.op === "visit") {
