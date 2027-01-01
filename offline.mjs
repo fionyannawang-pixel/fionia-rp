@@ -20,13 +20,14 @@ const modules = [
   "src/services.js",
   "src/community.js",
   "src/shifts.js",
+  "src/connection.js",
   "src/passport.js",
   "src/game.js",
 ];
 const sources = [];
 for (const name of modules) {
   const source = (await read(name)).replace(
-    /(\bfrom\s*['"])(\.\.?\/[^'"]+?\.js)(['"])/g,
+    /(\bfrom\s*['"])(\.\.?\/[^'"]+?\.js)(?:\?v=\d+)?(['"])/g,
     (_, start, dep, end) => {
       const file = path.normalize(path.join(path.dirname(name), dep));
       const id = modules.indexOf(file);
@@ -61,13 +62,13 @@ globalThis.FioniaFiles=${literal(assets)};
 const styles = await read("src/style.css");
 const html = (await read("index.html"))
   .replace(
-    '<link rel="stylesheet" href="src/style.css">',
+    '<link rel="stylesheet" href="src/style.css?v=128">',
     () => "<style>" + styles + "</style>",
   )
-  .replace('<script type="module" src="src/game.js"></script>', () => boot);
+  .replace('<script type="module" src="src/game.js?v=128"></script>', () => boot);
 const output =
   process.argv[2] ||
-  fileURLToPath(new URL("../FIONIA-RP-1.2.7-Play.html", base));
+  fileURLToPath(new URL("../FIONIA-RP-1.2.8-Play.html", base));
 await writeFile(
   output,
   html + "\n<!--\n" + (await read("vendor/LICENSE")) + "\n-->\n",

@@ -1,4 +1,5 @@
-import { setupPassport } from "./passport.js";
+import { gameRequest, hasServer } from "./connection.js";
+import { setupPassport } from "./passport.js?v=128";
 import { setupCommunity } from "./community.js";
 import { afterShift } from "./services.js";
 import { projectWorld } from "./world.js";
@@ -313,7 +314,7 @@ try {
       if (roomCode) {
         localStorage.setItem("fionia-room-follow", String(state.petActive));
         localStorage.setItem("fionia-room-album", JSON.stringify(state.posts));
-        $("save").textContent = T("● Private server", "● 私人服务器");
+        $("save").textContent = T("● Game server", "● 联机服务器");
         hud();
         return;
       }
@@ -1491,7 +1492,7 @@ try {
     } else if (id === "settings") {
       title = T("Settings", "设置");
       html = `<label>${T("Language", "语言")}</label><select id="lang"><option value="en" ${state.lang === "en" ? "selected" : ""}>English</option><option value="zh" ${state.lang === "zh" ? "selected" : ""}>简体中文</option></select><p>${T("Solo progress stays in this browser. Rooms use a separate server save.", "单人进度保存在本浏览器，私人房间使用独立的服务器存档。")}</p><div class="row">${btn(phoneMode ? T("Back to apps", "返回手机桌面") : T("Return to game", "返回游戏"), "done", "primary")}${btn(T("Reset solo game only", "仅重置单人进度"), "reset")}</div>`;
-      if (location.protocol !== "file:")
+      if (hasServer)
         html +=
           '<div class="idReset">' +
           btn(
@@ -1507,15 +1508,14 @@ try {
       title = town
         ? town.name
         : T("Private rooms · experimental", "私人房间 · 实验版");
-      html =
-        location.protocol === "file:"
-          ? notice(
-              T(
-                "Online rooms require the included Node server. See README. Offline play works normally.",
-                "联机需要运行附带的 Node 服务器。请查看 README。离线游戏正常可玩。",
-              ),
-            )
-          : `<p>${town ? T("Your status · ", "你的身份 · ") + passport.role(town.self) : T("Invite only people you know. Room codes grant access. Only preset phrases; no personal information is requested.", "仅邀请认识的好友。邀请码可进入房间。仅提供预设短语，不要求个人资料。")}</p>${roomCode ? `<p class="pill">${town ? esc(town.name) : esc(roomCode)}</p><p>${T("Connected players", "已连接玩家")}: ${remote.length + 1}</p>${btn(T("Leave room", "退出房间"), "leave")}` : `${btn(T("Create private room", "创建私人房间"), "create", "primary")}<label>${T("Invitation code", "邀请码")}</label><input id="joinCode" maxlength="12" autocomplete="off"><div class="row">${btn(T("Join room", "加入房间"), "join")}</div>`}${networkError ? notice(esc(networkError)) : ""}${roomCode ? roomControls() : ""}${notice(T("Room progress uses a separate server save linked to this browser. Leave to resume solo play. Reports are local and unmonitored.", "私人房间使用独立的服务端存档，凭证保存在本浏览器。离开后恢复单人进度。举报仅在本机记录，无人工审核。"))}`;
+      html = !hasServer
+        ? notice(
+            T(
+              "Online rooms require the included Node server. See README. Offline play works normally.",
+              "联机需要运行附带的 Node 服务器。请查看 README。离线游戏正常可玩。",
+            ),
+          )
+        : `<p>${town ? T("Your status · ", "你的身份 · ") + passport.role(town.self) : T("Invite only people you know. Room codes grant access. Only preset phrases; no personal information is requested.", "仅邀请认识的好友。邀请码可进入房间。仅提供预设短语，不要求个人资料。")}</p>${roomCode ? `<p class="pill">${town ? esc(town.name) : esc(roomCode)}</p><p>${T("Connected players", "已连接玩家")}: ${remote.length + 1}</p>${btn(T("Leave room", "退出房间"), "leave")}` : `${btn(T("Create private room", "创建私人房间"), "create", "primary")}<label>${T("Invitation code", "邀请码")}</label><input id="joinCode" maxlength="12" autocomplete="off"><div class="row">${btn(T("Join room", "加入房间"), "join")}</div>`}${networkError ? notice(esc(networkError)) : ""}${roomCode ? roomControls() : ""}${notice(T("Room progress uses a separate server save linked to this browser. Leave to resume solo play. Reports are local and unmonitored.", "私人房间使用独立的服务端存档，凭证保存在本浏览器。离开后恢复单人进度。举报仅在本机记录，无人工审核。"))}`;
     } else {
       close();
       return;
@@ -2025,19 +2025,7 @@ try {
     leaving = false,
     busy = false;
   async function api(path, data = {}) {
-    const r = await fetch("/api/" + path, {
-      method: "POST",
-      signal: AbortSignal.timeout(12000),
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: roomCode, token, ...data }),
-    });
-    const j = await r.json();
-    if (!r.ok) {
-      let e = Error(j.error || "Server error");
-      e.status = r.status;
-      throw e;
-    }
-    return j;
+    return gameRequest(path, { code: roomCode, token, ...data }, T);
   }
   function applyProfile(p, initial = false) {
     if (!p || p.revision < revision) return;
@@ -2227,7 +2215,7 @@ try {
       });
       if (t !== token) return;
       $("save").textContent = {
-        local: T("● Private server", "● 本机服务器"),
+        local: T("● Game server", "● 联机服务器"),
         synced: T("● Backup synced", "● 私有备份已同步"),
         conflict: T("Backup conflict", "备份冲突，已暂停"),
         syncing: T("Backing up…", "正在备份…"),
@@ -2467,7 +2455,10 @@ try {
         );
         toast(
           k === "report"
-            ? T("Report recorded on local server.", "举报已在本机服务器记录。")
+            ? T(
+                "Report recorded on the game server.",
+                "举报已在游戏服务器记录。",
+              )
             : T("Updated", "已更新"),
         );
       });

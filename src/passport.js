@@ -1,3 +1,10 @@
+import {
+  hasServer as online,
+  onPages,
+  multiplayer,
+  serverReady,
+} from "./connection.js";
+
 // FIONIA • the only persistent address is the one returned by the server.
 const quiz = [
   [
@@ -137,8 +144,7 @@ export function setupPassport({
   save,
   resetLocal,
 }) {
-  const online = location.protocol !== "file:",
-    key = "fionia-resident";
+  const key = "fionia-resident";
   const secret = () => localStorage.getItem(key) || undefined;
   const gender = () => ({
     hidden: T("Unspecified", "不公开"),
@@ -192,6 +198,44 @@ export function setupPassport({
   <div class="idCover"><strong>${esc(c.name || T("New arrival", "新朋友"))}</strong><span>${esc(town || T("Choose a town", "尚未选择小镇"))}</span>${landscape}</div>
   <dl><div><dt>${T("Resident since", "居住日期")}</dt><dd>${esc(c.since || "—")}</dd></div><div><dt>MBTI</dt><dd>${esc(c.mbti || "—")}</dd></div><div><dt>${T("Gender", "角色性别")}</dt><dd>${gender()[c.gender] || gender().hidden}</dd></div></dl></article>`;
   }
+  // Pages has no room API. Keep the solo save on this origin and open
+  // multiplayer separately, without passing player data in the link.
+  async function entrance() {
+    const launch = (label) =>
+      `<a class="rpLink" href="${multiplayer}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${label} ↗</a>`;
+    show(
+      T("Welcome to FIONIA", "欢迎来到 FIONIA"),
+      `<div class="arrivalArt"><small>FIONIA　/　FIONI TOWN</small><strong>Your World,<br>Your Story</strong>${landscape}</div>
+       <div class="rpChoices">
+        <div>${primary(T("Play solo", "单人玩"), "solo")}<span>${T("Saved in this browser", "进度保存在这个浏览器")}</span></div>
+        <div id="rpGate" aria-live="polite"><span>${T("Checking multiplayer…", "正在检查联机服…")}</span></div>
+       </div>
+       <div id="rpNote" role="status"></div>`,
+    );
+    const gate = document.getElementById("rpGate");
+    const ready = await serverReady();
+    if (!gate.isConnected) return;
+    if (ready) {
+      gate.innerHTML =
+        launch(T("Play together", "前往联机服")) +
+        '<span class="rpLive">' +
+        T("Online · Separate save", "在线 · 独立联机存档") +
+        "</span>";
+    } else {
+      gate.innerHTML =
+        button(T("Check again", "重新检查"), "refresh") +
+        "<span>" +
+        T("Can't reach multiplayer", "暂时连不上联机服") +
+        "</span>";
+      document.getElementById("rpNote").innerHTML =
+        T(
+          "The host may need to wake the server. You can play solo while you wait.",
+          "服务器可能已休眠或限制访问。请联系房主开启，等候时可以先玩单人。",
+        ) +
+        " " +
+        launch(T("Open directly", "直接打开联机服"));
+    }
+  }
   function home() {
     const current = get().town;
     const self = data.self || data.identity || solo() || {};
@@ -209,7 +253,8 @@ export function setupPassport({
             "Start the multiplayer version to settle or visit towns.",
             "打开联机版就能办理入住和串门。",
           ) +
-          "</p>",
+          "</p>" +
+          (onPages ? btn(T("Play together", "联机入口"), "friends") : ""),
       );
       return;
     }
@@ -265,8 +310,8 @@ export function setupPassport({
     h +=
       "<small>" +
       T(
-        "Visible only on this private server.",
-        "仅限这个私人测试服务器内的玩家。",
+        "Visible to everyone on this server. Use fictional names only.",
+        "联机服的所有玩家都能看到公开小镇。请使用虚构昵称和镇名。",
       ) +
       "</small>";
     if (!data.public?.length)
@@ -470,6 +515,7 @@ export function setupPassport({
   async function load(id) {
     const n = ++sequence;
     mode = id;
+    if (onPages && (id === "arrival" || id === "friends")) return entrance();
     show(
       T("Town ID", "小镇 ID"),
       "<p>" + T("Opening the register…", "正在打开小镇名册…") + "</p>",
@@ -637,7 +683,11 @@ export function setupPassport({
   }
   return {
     render(id) {
-      if (!["arrival", "passport", "eraseSave"].includes(id)) return false;
+      if (
+        !["arrival", "passport", "eraseSave"].includes(id) &&
+        !(onPages && id === "friends")
+      )
+        return false;
       load(id);
       return true;
     },

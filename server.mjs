@@ -943,6 +943,14 @@ const forwardedOrigin =
 export async function serveGame(req, res) {
   try {
     let url = new URL(req.url, "http://localhost");
+    // Only the anonymous readiness check is readable from the Pages site.
+    if (req.method === "GET" && url.pathname === "/status") {
+      res.setHeader(
+        "Access-Control-Allow-Origin",
+        "https://fionyannawang-pixel.github.io",
+      );
+      return json(res, 200, { service: "fionia-rp" });
+    }
     if (url.pathname.startsWith("/api/")) {
       if (req.method !== "POST") return error(res, 405, "POST required");
       if (

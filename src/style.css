@@ -1851,3 +1851,66 @@ body.photograph #workSlip {
     font-size: 20px;
   }
 }
+
+.rpChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 14px;
+  margin: 20px 0 4px;
+}
+.rpChoices > div {
+  display: grid;
+  text-align: center;
+  gap: 9px;
+  font-size: 12px;
+  color: #586b64;
+}
+.rpChoices button,
+.rpChoices .rpLink {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  min-height: 46px;
+  padding: 10px;
+  border-radius: 14px;
+}
+.rpLink {
+  color: #306556;
+  font-weight: 650;
+}
+.rpChoices .rpLink {
+  display: grid;
+  place-items: center;
+  background: #e0eee4;
+  text-decoration: none;
+}
+.rpChoices .rpLink:hover {
+  background: #cee4d6;
+}
+.rpLive {
+  color: #38755d;
+}
+.rpLive::before {
+  content: "● ";
+  color: #489870;
+}
+#rpNote:not(:empty) {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  line-height: 1.7;
+}
+#rpNote a {
+  white-space: nowrap;
+}
+@media (max-width: 440px) {
+  .rpChoices {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .rpChoices > div {
+    gap: 5px;
+  }
+}

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { once } from "node:events";
 
-test("Private forwarded HTTPS and two separate players", async (t) => {
+test("Forwarded HTTPS and two separate players", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "fionia-rp-"));
   Object.assign(process.env, {
     FIONIA_STORE: dir,
@@ -35,6 +35,34 @@ test("Private forwarded HTTPS and two separate players", async (t) => {
     (await call("create", {}, "https://other-18787.app.github.dev")).status,
     403,
   );
+  await t.test(
+    "Pages can read readiness but cannot use the game API",
+    async () => {
+      const root = "http://127.0.0.1:" + server.address().port;
+      const pagesOrigin = "https://fionyannawang-pixel.github.io";
+      const status = await fetch(root + "/status", {
+        headers: { origin: pagesOrigin },
+      });
+      assert.equal(
+        status.headers.get("access-control-allow-origin"),
+        pagesOrigin,
+      );
+      assert.equal(
+        status.headers.get("access-control-allow-credentials"),
+        null,
+      );
+      assert.equal(status.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await status.json(), { service: "fionia-rp" });
+      const reply = await fetch(root + "/api/directory", {
+        method: "POST",
+        headers: { origin: pagesOrigin, "content-type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(reply.status, 403);
+      assert.equal(reply.headers.get("access-control-allow-origin"), null);
+    },
+  );
+
   const host = await (await call("create")).json();
   assert.equal(host.code.length, 10);
   const guest = await (await call("join", { code: host.code })).json();
